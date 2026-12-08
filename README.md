@@ -50,6 +50,22 @@ no domain, certificate or login provider to set up.
 IDs are a slug of the name plus a 10-character random suffix (about 51 bits),
 e.g. `checkout-redesign-k3f9x2m8q1`.
 
+## Set up with your AI agent
+
+Paste a prompt into Claude Code, Codex, T3 Code, Antigravity or Cursor:
+
+**Dev machine (CLI + skill):**
+```text
+Read https://github.com/vladgurovich/tailnet-artifacts, install the `artifacts` CLI and agent skill
+for this harness, run `artifacts doctor --skip-browser`, and ask me for my server URL and token to log in.
+```
+
+**Server (homelab / Docker / Proxmox):**
+```text
+Read https://github.com/vladgurovich/tailnet-artifacts and docs/platforms.md, deploy the server
+behind `tailscale serve`, ask me for ARTIFACTS_OWNERS (and a Tailscale auth key if needed), then create a publish token.
+```
+
 ## Set up the server
 
 **Before you start**, in the [Tailscale admin console](https://login.tailscale.com/admin):
@@ -170,22 +186,12 @@ through the [HTTP API](docs/configuration.md#http-api).
 
 ### Sharing outside your tailnet (ShipStatic)
 
-Need to share a single artifact version with someone who is not on your tailnet?
-Click the **Share** button (owner-only) and choose **Create 72h public link** to
-publish that version anonymously via [ShipStatic](https://shipstatic.com) with zero
-extra accounts or configuration:
-
-- The version is staged under a **192-bit random URL path** (`/s/<token>`), with a
-  blank `Not found` page at the subdomain root so Certificate Transparency scrapers
-  see nothing.
-- Links **expire automatically after 72 hours (3 days)** and are deleted by
-  ShipStatic. Anonymous deploys cannot be revoked early.
-- ShipStatic serves `X-Robots-Tag: noindex` and requires no password prompt.
-- Your `tailnet-artifacts` server stays 100% private behind Tailscale (no Funnel or
-  inbound tunnels required). Never share secrets or private customer data.
-- From the CLI, run `artifacts share <id> [--version N] [--force] [--url-only]` (or
-  see [examples/shipstatic-drop/](examples/shipstatic-drop/README.md) for standalone
-  drops without a server).
+Owners can publish a single version anonymously to [ShipStatic](https://shipstatic.com)
+from the **Share** dialog or via `artifacts share <id> [--version N] [--force] [--url-only]`.
+Files are staged under a 192-bit random path (`/s/<token>/`) with a blank `Not found`
+root, no password prompt, and **automatic 72-hour expiry** (cannot be revoked early;
+never share secrets — see [docs/security.md](docs/security.md)). Your server stays
+tailnet-only with no Funnel or inbound tunnels.
 
 ## Configuration
 

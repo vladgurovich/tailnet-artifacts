@@ -126,3 +126,21 @@ test('doctor shows the skill check', async (t) => {
   assert.equal(check.status, 'warn');
   assert.match(check.detail, /artifacts skill install/);
 });
+
+test('auto-detects and installs for antigravity, gemini, and cursor when present or targeted', async (t) => {
+  const home = await newHome(t);
+  const env = { HOME: home };
+
+  // Explicit --target works even before the parent config dir exists.
+  const explicit = installSkill({ target: ['antigravity'] }, env);
+  assert.equal(explicit.length, 1);
+  assert.equal(explicit[0].action, 'installed');
+  assert.equal(explicit[0].path, join(home, '.gemini/antigravity/skills/tailnet-artifacts/SKILL.md'));
+
+  // Creating ~/.cursor causes default install to include cursor, gemini, and antigravity.
+  mkdirSync(join(home, '.cursor'), { recursive: true });
+  const all = installSkill({}, env);
+  assert.deepEqual(all.map((r) => r.target), ['claude', 'agents', 'antigravity', 'gemini', 'cursor']);
+  assert.equal(skillCheck(env).status, 'ok');
+  assert.match(skillCheck(env).detail, /antigravity, gemini and cursor/);
+});

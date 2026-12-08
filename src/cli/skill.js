@@ -16,11 +16,14 @@ export const SKILL_SOURCE = fileURLToPath(new URL(`../../skills/${SKILL_NAME}/SK
 export function skillTargets(env = process.env) {
   const home = env.HOME || homedir();
   return {
-    claude: { label: 'Claude Code', dir: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'skills') },
-    agents: { label: 'Agent Skills clients (~/.agents/skills)', dir: join(home, '.agents', 'skills') },
+    claude: { label: 'Claude Code', dir: join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'skills'), always: true },
+    agents: { label: 'Agent Skills clients (~/.agents/skills)', dir: join(home, '.agents', 'skills'), always: true },
+    antigravity: { label: 'Antigravity', dir: join(home, '.gemini', 'antigravity', 'skills'), always: false },
+    gemini: { label: 'Gemini CLI', dir: join(home, '.gemini', 'skills'), always: false },
+    cursor: { label: 'Cursor', dir: join(home, '.cursor', 'skills'), always: false },
   };
 }
-export const TARGET_NAMES = ['claude', 'agents'];
+export const TARGET_NAMES = ['claude', 'agents', 'antigravity', 'gemini', 'cursor'];
 
 export function bundledSkill() {
   return readFileSync(SKILL_SOURCE, 'utf8');
@@ -42,10 +45,11 @@ function realDir(dir) {
 export function selectTargets({ target = [], dir = [] } = {}, env = process.env) {
   const all = skillTargets(env);
   for (const t of target) {
-    if (!TARGET_NAMES.includes(t)) throw new CliError('usage', `--target must be ${TARGET_NAMES.join(' or ')}, got "${t}"`, { exitCode: 2 });
+    if (!TARGET_NAMES.includes(t)) throw new CliError('usage', `--target must be one of ${TARGET_NAMES.join(', ')}, got "${t}"`, { exitCode: 2 });
   }
+  const defaultNames = TARGET_NAMES.filter((n) => all[n].always || existsSync(dirname(all[n].dir)));
   const picked = [
-    ...(target.length || dir.length ? target : TARGET_NAMES).map((n) => ({ name: n, ...all[n] })),
+    ...(target.length || dir.length ? target : defaultNames).map((n) => ({ name: n, ...all[n] })),
     ...dir.map((d) => ({ name: 'dir', label: 'custom directory', dir: resolve(d) })),
   ];
   const seen = new Set();
@@ -108,7 +112,11 @@ export function skillCheck(env) {
   if (outdated.length) {
     return { status: 'warn', detail: `outdated in ${outdated.map((s) => s.target).join(', ')}; run: artifacts skill install` };
   }
-  if (current.length === st.length) return { status: 'ok', detail: `installed for ${current.map((s) => s.target).join(' and ')}` };
+  if (current.length === st.length) {
+    const names = current.map((s) => s.target);
+    const list = names.length > 2 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names.join(' and ');
+    return { status: 'ok', detail: `installed for ${list}` };
+  }
   const missing = st.filter((s) => s.state === 'missing').map((s) => s.target).join(', ');
   return { status: 'warn', detail: `${current.length ? `not installed for ${missing}` : 'not installed'}; run: artifacts skill install` };
 }

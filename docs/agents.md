@@ -12,16 +12,20 @@ On each publishing machine, after `artifacts login`:
 artifacts skill install
 ```
 
-This writes the skill to both user-level skill directories:
+This writes the skill to the standard user-level skill directories, plus any
+supported harness whose config directory already exists on this machine:
 
 | Target | Directory | Read by |
 | --- | --- | --- |
-| `claude` | `~/.claude/skills/` (or `$CLAUDE_CONFIG_DIR/skills/`) | Claude Code |
-| `agents` | `~/.agents/skills/` | Codex and other [Agent Skills](https://agentskills.io) clients that use the shared user directory |
+| `claude` | `~/.claude/skills/` (or `$CLAUDE_CONFIG_DIR/skills/`) | Claude Code (always included) |
+| `agents` | `~/.agents/skills/` | Codex, OpenCode and other [Agent Skills](https://agentskills.io) clients (always included) |
+| `antigravity` | `~/.gemini/antigravity/skills/` | Antigravity (auto-detected if `~/.gemini/antigravity/` exists) |
+| `gemini` | `~/.gemini/skills/` | Gemini CLI (auto-detected if `~/.gemini/` exists) |
+| `cursor` | `~/.cursor/skills/` | Cursor (auto-detected if `~/.cursor/` exists) |
 
-Claude Code and Codex are tested. For an agent that reads skills from somewhere else,
-check its docs for the user-level skills directory and add `--dir <that directory>`
-(repeatable). `--target claude` or `--target agents` installs to one only.
+Pass `--target <name>` to install to a specific target even if its config directory
+does not exist yet, or `--dir <path>` (repeatable) for any other harness—for example,
+T3 Code's embedded Antigravity provider (`~/.t3/userdata/providers/antigravity/<id>/config/skills/`).
 
 - `artifacts skill status` shows where it's installed and whether it's current;
   `artifacts doctor` warns when it's missing or out of date.

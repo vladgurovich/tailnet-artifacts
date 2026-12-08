@@ -8,5 +8,5 @@ Transparency logs only sees `Not found`.
 ## Usage
 
 ```sh
-node examples/shipstatic-drop/drop.mjs examples/shipstatic-drop/preview.html
+node examples/shipstatic-drop/drop.mjs ./mockup.html
 ```

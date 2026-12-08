@@ -106,6 +106,9 @@ atomically.
 
 ## Sharing with people outside your tailnet
 
-Tailscale can share a single machine with another Tailscale user (admin console →
-machine → Share). They can reach only that machine and can view all artifacts; only
-`ARTIFACTS_OWNERS` can pin, extend or delete.
+- **Single artifact (72h public link):** use the **Share** button (owner-only) or
+  `artifacts share <id>` to publish one version anonymously via ShipStatic without
+  adding anyone to your tailnet (see [README](../README.md#sharing-outside-your-tailnet-shipstatic)).
+- **Whole server (another Tailscale user):** share the machine in the Tailscale admin
+  console (machine → Share). They can reach only that machine and view all artifacts;
+  only `ARTIFACTS_OWNERS` can pin, extend or delete.
