@@ -16,6 +16,13 @@
   function show(n) {
     frame.src = `${base}${n}/`;
     select.value = String(n);
+    const shareBtn = shell.querySelector('button[data-share-id]');
+    if (shareBtn && Number(shareBtn.dataset.shareVersion) !== n) {
+      shareBtn.dataset.shareVersion = String(n);
+      delete shareBtn.dataset.publicShareUrl;
+      delete shareBtn.dataset.publicShareExpires;
+      shareBtn.classList.remove('has-public');
+    }
     const url = new URL(location.href);
     if (follow) url.searchParams.delete('v');
     else url.searchParams.set('v', String(n));

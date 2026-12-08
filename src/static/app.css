@@ -114,3 +114,46 @@ html.apple .share-other { display: none; }
   button.share > span { display: none; }
   button.share { padding: 3px 7px; }
 }
+
+/* unified share dialog (tailnet + 72h ShipStatic) */
+button.share.has-public { color: var(--accent); border-color: var(--accent); }
+dialog.share-dialog {
+  width: min(470px, calc(100vw - 24px));
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--card);
+  color: var(--fg);
+  box-shadow: 0 18px 48px #0004;
+}
+.sd-body { padding: 18px; }
+dialog.share-dialog::backdrop { background: #0006; backdrop-filter: blur(2px); }
+.sd-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.sd-head h2 { margin: 0; font-size: 17px; }
+.sd-close { border: 0; font-size: 20px; line-height: 1; padding: 2px 6px; color: var(--muted); }
+.sd-sub { margin: 4px 0 14px; color: var(--muted); font-size: 13px; }
+.sd-section { padding-top: 12px; border-top: 1px solid var(--line); }
+.sd-section + .sd-section { margin-top: 14px; }
+.sd-sec-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 8px; }
+.sd-sec-head h3 { margin: 0; font-size: 14px; }
+.sd-note { margin: 0 0 10px; font-size: 13.5px; }
+.sd-warn {
+  margin: 0 0 12px; padding: 9px 11px; border-radius: 8px;
+  border: 1px solid var(--warn); font-size: 13px; color: var(--warn);
+}
+.sd-copy-row { display: flex; gap: 6px; }
+.sd-copy-row input {
+  flex: 1; min-width: 0; font: 13px ui-monospace, SFMono-Regular, Menlo, monospace;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line);
+  border-radius: 6px; padding: 6px 8px;
+}
+.sd-expiry { margin: 8px 0 12px; font-size: 13px; color: var(--muted); }
+.sd-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+button.primary { background: var(--accent); color: #fff; border-color: var(--accent); padding: 6px 12px; font-weight: 500; }
+button.primary:hover { opacity: .92; border-color: var(--accent); }
+.button-link {
+  display: inline-block; font-size: 13px; padding: 5px 11px;
+  border: 1px solid var(--line); border-radius: 6px; color: var(--fg);
+}
+.button-link:hover { border-color: var(--muted); text-decoration: none; }
+.sd-error { margin: 10px 0 0; font-size: 13px; color: var(--danger); }

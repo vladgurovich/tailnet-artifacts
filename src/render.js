@@ -53,9 +53,72 @@ function sourceLine(v) {
 const SHARE_ICONS = `<svg class="share-icon share-apple" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M8 7l4-4 4 4"/><path d="M8.5 10H6a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2.5"/></svg>`
   + `<svg class="share-icon share-other" viewBox="0 0 24 24" aria-hidden="true"><circle cx="18" cy="5" r="2.5"/><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="19" r="2.5"/><path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4"/></svg>`;
 
-/** Share button. data-url/data-title feed the Web Share API (or the copy fallback). */
-function shareButton(url, title, { label = true, cls = '' } = {}) {
-  return `<button type="button" class="share ${cls}" data-share-url="${h(url)}" data-share-title="${h(title)}" aria-label="Share" title="Share link">${SHARE_ICONS}${label ? '<span>Share</span>' : ''}</button>`;
+function activeShareFor(meta, n, now) {
+  return (meta.shares ?? []).find((s) => s.version === n && s.expiresAt > now) ?? null;
+}
+
+/** Share button. Non-owners get one-tap share/copy; owners open the unified Share dialog (tailnet + 72h ShipStatic). */
+function shareButton(url, title, { label = true, cls = '', meta, n, canManage = false, now = 0 } = {}) {
+  const active = canManage && meta ? activeShareFor(meta, n, now) : null;
+  const classes = ['share', active ? 'has-public' : '', cls].filter(Boolean).join(' ');
+  const attrs = [
+    `data-share-url="${h(url)}"`,
+    `data-share-title="${h(title)}"`,
+    ...(canManage && meta ? [
+      `data-share-id="${h(meta.id)}"`,
+      `data-share-version="${n}"`,
+      active ? `data-public-share-url="${h(active.url)}"` : '',
+      active ? `data-public-share-expires="${new Date(active.expiresAt).toISOString()}"` : '',
+    ] : []),
+  ].filter(Boolean).join(' ');
+  return `<button type="button" class="${classes}" ${attrs} aria-label="Share" title="Share link">${SHARE_ICONS}${label ? '<span>Share</span>' : ''}</button>`;
+}
+
+function shareDialog() {
+  return `<dialog id="share-dialog" class="share-dialog" aria-labelledby="sd-title">
+  <div class="sd-body">
+    <div class="sd-head">
+      <h2 id="sd-title">Share artifact</h2>
+      <button type="button" class="sd-close" data-sd-close aria-label="Close">×</button>
+    </div>
+    <p class="sd-sub" id="sd-sub"></p>
+
+    <section class="sd-section">
+      <div class="sd-sec-head">
+        <h3>Direct link</h3>
+        <span class="badge">Tailnet only</span>
+      </div>
+      <div class="sd-copy-row">
+        <input id="sd-direct-url" type="text" readonly spellcheck="false">
+        <button type="button" id="sd-direct-copy">Copy</button>
+        <button type="button" id="sd-direct-native" hidden>Share…</button>
+      </div>
+    </section>
+
+    <section class="sd-section">
+      <div class="sd-sec-head">
+        <h3>Public link (ShipStatic)</h3>
+        <span class="badge soon">Expires in 72h</span>
+      </div>
+      <div id="sd-public-create">
+        <p class="sd-note">Publishes this version anonymously to <strong>ShipStatic</strong> under an obscure 192-bit URL path so anyone can view it without joining your tailnet.</p>
+        <p class="sd-warn"><strong>Expires automatically after 72 hours (3 days)</strong> and cannot be revoked early. Do not share secrets or private data.</p>
+        <button type="button" class="primary" id="sd-public-btn">Create 72h public link</button>
+      </div>
+      <div id="sd-public-result" hidden>
+        <div class="sd-copy-row">
+          <input id="sd-public-url" type="text" readonly spellcheck="false">
+          <button type="button" class="primary" id="sd-public-copy">Copy URL</button>
+        </div>
+        <p class="sd-expiry" id="sd-public-expiry"></p>
+        <div class="sd-actions">
+          <a class="button-link" id="sd-public-open" target="_blank" rel="noopener">Open ↗</a>
+        </div>
+      </div>
+      <p class="sd-error" id="sd-error" hidden></p>
+    </section>
+  </div>
+</dialog>`;
 }
 
 function ownerButtons(meta) {
@@ -64,17 +127,17 @@ function ownerButtons(meta) {
   <button type="button" class="danger" data-action="delete">Delete</button>`;
 }
 
-function ownerControls(meta, canManage) {
-  if (!canManage) return '';
+function infoActions(meta, canManage, shareUrl, now) {
   return `<div class="actions" data-id="${h(meta.id)}">
-  ${ownerButtons(meta)}
+  ${shareButton(shareUrl, meta.name, { meta, n: meta.current, canManage, now })}
+  ${canManage ? ownerButtons(meta) : ''}
 </div>`;
 }
 
 /** Gallery card actions: Share for everyone, owner buttons for owners. */
-function cardActions(meta, canManage, shareUrl) {
+function cardActions(meta, canManage, shareUrl, now) {
   return `<div class="actions" data-id="${h(meta.id)}">
-  ${shareButton(shareUrl, meta.name)}
+  ${shareButton(shareUrl, meta.name, { meta, n: meta.current, canManage, now })}
   ${canManage ? ownerButtons(meta) : ''}
 </div>`;
 }
@@ -90,7 +153,7 @@ export function galleryPage({ items, urls, viewer, canManage, totalBytes, maxByt
   <div class="meta">
     <a class="title" href="${h(urls.artifact(m.id))}">${h(m.name)}</a>
     <div class="sub"><span class="kind">${KIND_LABEL[v.kind] ?? v.kind}</span> · <a href="${h(urls.info(m.id))}">v${m.current}</a> · ${time(m.updatedAt)}${sourceLine(v) ? ` · ${sourceLine(v)}` : ''}</div>
-    <div class="row">${expiryBadge(m, now)}${cardActions(m, canManage, urls.artifact(m.id))}</div>
+    <div class="row">${expiryBadge(m, now)}${cardActions(m, canManage, urls.artifact(m.id), now)}</div>
   </div>
 </li>`;
   }).join('\n');
@@ -102,6 +165,7 @@ export function galleryPage({ items, urls, viewer, canManage, totalBytes, maxByt
 <main>
 ${items.length ? `<ul class="grid">${cards}</ul>` : `<div class="empty"><p>No artifacts yet.</p><p class="hint">Publish one with <code>artifacts publish ./mockup.html --name "My mockup"</code></p></div>`}
 </main>
+${canManage ? shareDialog() : ''}
 <div id="toast" class="toast" role="status" hidden></div>
 <footer class="foot">
   <span>${items.length} artifact${items.length === 1 ? '' : 's'}</span>
@@ -110,7 +174,7 @@ ${items.length ? `<ul class="grid">${cards}</ul>` : `<div class="empty"><p>No ar
   return layout({ title: 'Artifacts', body, scripts: ['app.js', 'share.js'] });
 }
 
-export function shellPage({ meta, n, follow, urls, canManage }) {
+export function shellPage({ meta, n, follow, urls, canManage, now = Date.now() }) {
   const v = meta.versions.find((x) => x.n === n);
   const src = urls.version(meta.id, n);
   // PDFs cannot render inside sandboxed frames in Chromium; the PDF viewer is isolated on its own.
@@ -124,10 +188,11 @@ export function shellPage({ meta, n, follow, urls, canManage }) {
   <span class="name" title="${h(meta.name)}">${h(meta.name)}</span>
   <select id="ver" aria-label="Version">${options}</select>
   <span class="live" id="live" hidden title="Following latest version">● live</span>
-  ${shareButton(follow ? urls.artifact(meta.id) : urls.viewVersion(meta.id, n), meta.name, { label: false, cls: 'bar-share' })}
+  ${shareButton(follow ? urls.artifact(meta.id) : urls.viewVersion(meta.id, n), meta.name, { label: false, cls: 'bar-share', meta, n, canManage, now })}
   <a class="link" href="${h(urls.info(meta.id))}" title="Versions and details">Info</a>
   <a class="link" href="${h(src)}" target="_blank" rel="noopener" title="Open without the toolbar">Open ↗</a>
 </header>
+${canManage ? shareDialog() : ''}
 <div id="toast" class="toast" hidden></div>
 <iframe id="frame" title="${h(meta.name)}" src="${h(src)}"${sandbox} referrerpolicy="no-referrer"></iframe>`;
   return layout({ title: meta.name, body, scripts: ['shell.js', 'share.js'], bodyClass: 'shell' + (canManage ? ' manage' : '') });
@@ -154,11 +219,13 @@ export function infoPage({ meta, urls, canManage, now }) {
     <dt>Expiry</dt><dd>${expiryBadge(meta, now)}</dd>
     <dt>Size</dt><dd>${formatBytes(total)} across ${meta.versions.length} version${meta.versions.length === 1 ? '' : 's'}</dd>
   </dl>
-  ${ownerControls(meta, canManage)}
+  ${infoActions(meta, canManage, urls.artifact(meta.id), now)}
   <h2>Versions</h2>
   <ol class="versions">${rows}</ol>
-</main>`;
-  return layout({ title: `${meta.name} · versions`, body, scripts: ['app.js'] });
+</main>
+${canManage ? shareDialog() : ''}
+<div id="toast" class="toast" role="status" hidden></div>`;
+  return layout({ title: `${meta.name} · versions`, body, scripts: ['app.js', 'share.js'] });
 }
 
 export function gonePage(t) {
@@ -178,11 +245,14 @@ export function notFoundPage() {
 
 // ---- untrusted content wrappers (served sandboxed) -------------------------
 
+const CONTENT_META = '<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
+  + '<meta name="referrer" content="no-referrer"><meta name="robots" content="noindex,nofollow">'
+  + '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src \'self\' https: data:;">';
 const CONTENT_CSS = `:root{color-scheme:light dark}body{margin:0;font:16px/1.6 system-ui,-apple-system,Segoe UI,sans-serif}`;
 
 export function imageContent(name, entry) {
   const src = entry.split('/').map(encodeURIComponent).join('/');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `<!doctype html><html><head>${CONTENT_META}
 <title>${h(name)}</title><style>${CONTENT_CSS}
 body{min-height:100vh;display:grid;place-items:center;background:#1113}
 img{max-width:100%;max-height:100vh;object-fit:contain;display:block}
@@ -194,7 +264,7 @@ const marked = new Marked({ gfm: true });
 
 export function markdownContent(name, text) {
   const html = marked.parse(text);
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `<!doctype html><html><head>${CONTENT_META}
 <title>${h(name)}</title><style>${CONTENT_CSS}
 main{max-width:46rem;margin:0 auto;padding:1.5rem 1rem 4rem}
 pre{overflow:auto;padding:.75rem;border-radius:6px;background:#8881}
@@ -206,14 +276,14 @@ blockquote{margin:0;padding-left:1rem;border-left:3px solid #8886;color:#888}</s
 
 export function fileContent(name, entry, size) {
   const href = entry.split('/').map(encodeURIComponent).join('/');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `<!doctype html><html><head>${CONTENT_META}
 <title>${h(name)}</title><style>${CONTENT_CSS}body{display:grid;place-items:center;min-height:100vh;text-align:center}</style></head>
 <body><div><p><strong>${h(entry)}</strong><br>${formatBytes(size)}</p><p><a href="${h(href)}" download>Download</a></p></div></body></html>`;
 }
 
 export function textContent(name, entry, text, truncated) {
   const href = entry.split('/').map(encodeURIComponent).join('/');
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+  return `<!doctype html><html><head>${CONTENT_META}
 <title>${h(name)}</title><style>${CONTENT_CSS}
 header{position:sticky;top:0;display:flex;gap:1rem;justify-content:space-between;padding:.5rem 1rem;font-size:13px;background:Canvas;border-bottom:1px solid #8883}
 pre{margin:0;padding:1rem;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;white-space:pre-wrap;overflow-wrap:anywhere}</style></head>

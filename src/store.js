@@ -149,6 +149,10 @@ export class Store extends EventEmitter {
     return n;
   }
 
+  versionDir(id, n) {
+    return join(this.dirs.artifacts, id, 'v', String(n));
+  }
+
   /**
    * Resolve a file inside a version. relPath '' means the version's entry.
    * Returns { path, rel, size, mtimeMs, viaDir } or null. A directory resolves to its
@@ -306,6 +310,15 @@ export class Store extends EventEmitter {
       if (meta.pinned) return;
       const now = this.now();
       meta.expiresAt = Math.min(Math.max(meta.expiresAt ?? now, now) + add, now + this.cfg.maxTtlMs);
+    });
+  }
+
+  async recordShare(id, share) {
+    return this.#mutateLive(id, (meta) => {
+      const now = this.now();
+      const active = (meta.shares ?? []).filter((s) => s.expiresAt > now && s.version !== share.version);
+      active.push(share);
+      meta.shares = active;
     });
   }
 

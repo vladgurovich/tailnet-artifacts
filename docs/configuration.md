@@ -40,6 +40,7 @@ Point to the file with `--config file.json` or `ARTIFACTS_CONFIG=file.json`.
 | `ARTIFACTS_LOG_LEVEL` | — | `info` | `debug` logs every request |
 | `ARTIFACTS_TAILSCALE_BIN` | — | `tailscale` | The CLI used to detect the public URL |
 | `ARTIFACTS_TAILSCALE_WAIT` | — | `60` | Seconds to wait at startup for tailscale to report the address (it may still be starting at boot); `0` checks once |
+| `ARTIFACTS_SHIPSTATIC_PKG` | — | `@shipstatic/ship@3.14.1` | ShipStatic CLI package spec used for 72h public sharing |
 
 Durations are a number plus `s`, `m`, `h`, `d` or `w` (`90m`, `12h`, `7d`, `2w`).
 Sizes are a number plus `KB`, `MB` or `GB`.
@@ -129,6 +130,7 @@ Everything the CLI and gallery do goes through this API. Requests with a token u
 | `POST /api/artifacts/<id>/versions` | token in scope | Publish a new version |
 | `POST /api/artifacts/<id>/pin` `{"pinned": true}` | token in scope | Pin or unpin |
 | `POST /api/artifacts/<id>/extend` `{"ttl": "7d"}` | token in scope | Extend expiry |
+| `POST /api/artifacts/<id>/share` `{"version": 2, "force": false}` | token in scope | Publish a version anonymously to ShipStatic (72h expiry, 192-bit `/s/<token>/` URL; reuses an active link unless `force: true`) |
 | `DELETE /api/artifacts/<id>` | token in scope | Delete now |
 
 ```sh

@@ -11,6 +11,7 @@ import { getIdentityAdapter } from './identity.js';
 import { makeUrls } from './urls.js';
 import { decodeBundle, BUNDLE_TYPE } from './wire.js';
 import { parseDuration } from './util.js';
+import { shareToShipStatic } from './shipstatic.js';
 import * as pages from './render.js';
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), 'static');
@@ -37,13 +38,14 @@ const MIME = {
 // cookies, storage or authenticated APIs, and it cannot navigate the top window.
 const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
-export async function createApp(cfg, { log = defaultLog, now } = {}) {
+export async function createApp(cfg, { log = defaultLog, now, shipShare = shareToShipStatic } = {}) {
   const store = new Store(cfg, { log, now });
   await store.init();
   const tokens = new TokenStore(cfg.tokensFile);
   const identity = getIdentityAdapter(cfg.identity);
   const urlsFor = makeUrls(cfg);
   const subscribers = new Map(); // id -> Set<res>
+  const inFlightShares = new Map(); // `${id}/${n}` -> Promise<share>
 
   const fanout = (event) => (data) => {
     for (const res of subscribers.get(data.id) ?? []) {
@@ -193,6 +195,11 @@ export async function createApp(cfg, { log = defaultLog, now } = {}) {
 
   // ---- serialization --------------------------------------------------------
 
+  function activeShares(meta) {
+    const t = store.now();
+    return (meta.shares ?? []).filter((s) => s.expiresAt > t);
+  }
+
   function artifactJson(meta, urls) {
     return {
       id: meta.id,
@@ -205,6 +212,13 @@ export async function createApp(cfg, { log = defaultLog, now } = {}) {
       pinned: meta.pinned,
       createdBy: { token: creatorToken(meta) },
       links: { latest: urls.artifact(meta.id), info: urls.info(meta.id) },
+      shares: activeShares(meta).map((s) => ({
+        version: s.version,
+        url: s.url,
+        deployment: s.deployment ?? null,
+        createdAt: iso(s.createdAt),
+        expiresAt: iso(s.expiresAt),
+      })),
       versions: meta.versions.map((v) => ({
         n: v.n,
         kind: v.kind,
@@ -433,7 +447,7 @@ export async function createApp(cfg, { log = defaultLog, now } = {}) {
         const urls = urlsFor(req);
         return sendPage(res, 200, pages.galleryPage({
           items: store.list(), urls, viewer: viewer(req), canManage: canManage(req),
-          totalBytes: store.totalBytes(), maxBytes: cfg.maxDataBytes, now: Date.now(),
+          totalBytes: store.totalBytes(), maxBytes: cfg.maxDataBytes, now: store.now(),
         }));
       }
       if ((m = new RegExp(`^/a/${ID_SEG}$`).exec(path))) {
@@ -446,13 +460,13 @@ export async function createApp(cfg, { log = defaultLog, now } = {}) {
         const meta = found.meta;
         const asked = Number(url.searchParams.get('v'));
         const n = meta.versions.some((v) => v.n === asked) ? asked : meta.current;
-        return sendPage(res, 200, pages.shellPage({ meta, n, follow: n === meta.current, urls: urlsFor(req), canManage: canManage(req) }));
+        return sendPage(res, 200, pages.shellPage({ meta, n, follow: n === meta.current, urls: urlsFor(req), canManage: canManage(req), now: store.now() }));
       }
       if ((m = new RegExp(`^/a/${ID_SEG}/info$`).exec(path))) {
         const found = store.lookup(m[1]);
         if (found.state === 'gone') return sendPage(res, 410, pages.gonePage(found.tombstone));
         if (found.state === 'missing') return sendPage(res, 404, pages.notFoundPage());
-        return sendPage(res, 200, pages.infoPage({ meta: found.meta, urls: urlsFor(req), canManage: canManage(req), now: Date.now() }));
+        return sendPage(res, 200, pages.infoPage({ meta: found.meta, urls: urlsFor(req), canManage: canManage(req), now: store.now() }));
       }
       if ((m = new RegExp(`^/a/${ID_SEG}/latest/(.*)$`).exec(path))) {
         const found = store.lookup(m[1]);
@@ -497,6 +511,74 @@ export async function createApp(cfg, { log = defaultLog, now } = {}) {
         try { ms = parseDuration(body.ttl ?? '7d'); } catch (e) { throw new HttpError(400, 'bad_ttl', e.message); }
         const meta = await store.extend(m[1], ms);
         return sendJson(res, 200, artifactJson(meta, urlsFor(req)));
+      }
+      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}/share$`).exec(path))) {
+        const actor = requireManager(req, m[1]);
+        const body = await readJson(req);
+        const found = store.lookup(m[1]);
+        if (found.state === 'gone') throw new HttpError(410, 'gone', `artifact ${m[1]} has expired or was deleted`);
+        if (found.state === 'missing') throw new HttpError(404, 'not_found', `artifact ${m[1]} does not exist`);
+        const meta = found.meta;
+        let n = meta.current;
+        if (body.version != null) {
+          n = Number(body.version);
+          if (!Number.isInteger(n) || n < 1) {
+            throw new HttpError(400, 'bad_version', `version must be a positive integer, got ${JSON.stringify(body.version)}`);
+          }
+        }
+        const version = meta.versions.find((v) => v.n === n);
+        if (!version) throw new HttpError(404, 'not_found', `version ${n} does not exist`);
+
+        const formatShare = (s) => ({
+          version: s.version,
+          url: s.url,
+          deployment: s.deployment ?? null,
+          createdAt: iso(s.createdAt),
+          expiresAt: iso(s.expiresAt),
+        });
+
+        const existing = activeShares(meta).find((s) => s.version === version.n);
+        if (existing && !body.force) {
+          return sendJson(res, 200, { share: formatShare(existing), reused: true });
+        }
+
+        const key = `${meta.id}/${version.n}`;
+        if (!body.force && inFlightShares.has(key)) {
+          const share = await inFlightShares.get(key);
+          return sendJson(res, 200, { share: formatShare(share), reused: true });
+        }
+
+        const run = (async () => {
+          const needsWrapper = ['image', 'markdown', 'text', 'file'].includes(version.kind);
+          const wrapperHtml = needsWrapper ? await viewerPage(meta, version) : null;
+          if (needsWrapper && !wrapperHtml) {
+            throw new HttpError(404, 'not_found', `artifact ${meta.id} v${version.n} content is missing`);
+          }
+          let share;
+          try {
+            share = await shipShare({
+              versionDir: store.versionDir(meta.id, version.n),
+              version: version.n,
+              kind: version.kind,
+              entry: version.entry,
+              wrapperHtml,
+              now: () => store.now(),
+            });
+          } catch (e) {
+            throw new HttpError(502, 'share_failed', `public share failed: ${e.message}`);
+          }
+          await store.recordShare(meta.id, share);
+          log('info', 'shared_external', { id: meta.id, version: version.n, by: actor.token ?? actor.login, deployment: share.deployment });
+          return share;
+        })();
+
+        if (!body.force) inFlightShares.set(key, run);
+        try {
+          const share = await run;
+          return sendJson(res, 201, { share: formatShare(share), reused: false });
+        } finally {
+          if (inFlightShares.get(key) === run) inFlightShares.delete(key);
+        }
       }
     }
 

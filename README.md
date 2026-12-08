@@ -171,12 +171,30 @@ fails. Every command accepts `--help`.
 
 ## Manage artifacts
 
-Everyone can **Share** an artifact from its gallery card or the viewer toolbar: it
-opens the system share sheet (phones, Safari) or copies the link. Recipients need
-access to your tailnet to open it. Owners (Tailscale logins in `ARTIFACTS_OWNERS`)
-also get **Pin**, **+7 days** and **Delete** buttons in the gallery and on each
-artifact's info page. Tokens can do
-the same within their scope through the [HTTP API](docs/configuration.md#http-api).
+Everyone can **Share** an artifact from its gallery card or the viewer toolbar:
+non-owners get one-tap sharing (system share sheet or copy) for the tailnet link;
+owners (Tailscale logins in `ARTIFACTS_OWNERS`) get a unified **Share** dialog with
+both the direct tailnet link and a 72-hour public ShipStatic link, plus **Pin**,
+**+7 days** and **Delete** buttons. Tokens can do the same within their scope
+through the [HTTP API](docs/configuration.md#http-api).
+
+### Sharing outside your tailnet (ShipStatic)
+
+Need to share a single artifact version with someone who is not on your tailnet?
+Click the **Share** button (owner-only) and choose **Create 72h public link** to
+publish that version anonymously via [ShipStatic](https://shipstatic.com) with zero
+extra accounts or configuration:
+
+- The version is staged under a **192-bit random URL path** (`/s/<token>`), with a
+  blank `Not found` page at the subdomain root so Certificate Transparency scrapers
+  see nothing.
+- Links **expire automatically after 72 hours (3 days)** and are deleted by
+  ShipStatic. Anonymous deploys cannot be revoked early.
+- ShipStatic serves `X-Robots-Tag: noindex` and requires no password prompt.
+- Your `tailnet-artifacts` server stays 100% private behind Tailscale (no Funnel or
+  inbound tunnels required). Never share secrets or private customer data.
+- For standalone CLI drops without a server, see
+  [examples/shipstatic-drop/](examples/shipstatic-drop/README.md).
 
 ## Configuration
 

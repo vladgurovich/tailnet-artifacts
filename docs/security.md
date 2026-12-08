@@ -15,6 +15,13 @@ Read this before exposing it to anyone else. To report a vulnerability, see
 - **Never enable Tailscale Funnel on this machine.** Funnel makes `tailscale serve`
   reachable from the public internet: every artifact would be public and the
   identity headers would be absent.
+- **External sharing via ShipStatic is explicit, version-pinned, and temporary.**
+  Owners (or scoped tokens) can publish a single artifact version anonymously to
+  ShipStatic (`POST /api/artifacts/<id>/share`). The server stages the version under
+  a 192-bit random path (`/s/<token>`) with a blank `Not found` root page so
+  Certificate Transparency scrapers cannot discover the content. Anonymous
+  ShipStatic deploys expire automatically after **72 hours** and **cannot be
+  revoked early**, so never share secrets, credentials, or private data externally.
 - **Publishing needs a token; tokens are scoped.** A `publish` token (the default)
   can only change or delete artifacts it created, so a leaked agent token cannot
   rewrite or wipe other publishers' work. `admin` tokens can change everything.
