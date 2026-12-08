@@ -36,17 +36,7 @@ no domain, certificate or login provider to set up.
 
 ## How it works
 
-```
- agent / CI / you                         phone, laptop (tailnet)
-       │  artifacts publish ./mockup.html          ▲
-       │  (HTTPS + bearer token)                   │ https://artifacts.<tailnet>.ts.net
-       ▼                                           │
- ┌─────────────────── tailscale serve (TLS, tailnet-only) ─────────────────┐
- │                  tailnet-artifacts on 127.0.0.1:8790                    │
- │   gallery · viewer shell · version history · raw content (sandboxed)    │
- │   data/artifacts/<id>/meta.json + v/<n>/…          hourly expiry sweep  │
- └─────────────────────────────────────────────────────────────────────────┘
-```
+![How tailnet-artifacts works](docs/images/how-it-works.png)
 
 | Link | What it shows |
 | --- | --- |
