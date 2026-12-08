@@ -3,7 +3,7 @@
 // A missing scope means "admin" (tokens created before scopes existed).
 // The file is re-read automatically when it changes (no restart needed).
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, statSync, writeFileSync, mkdirSync, chmodSync } from 'node:fs';
+import { readFileSync, statSync, writeFileSync, mkdirSync, chmodSync, renameSync, unlinkSync } from 'node:fs';
 import { dirname } from 'node:path';
 
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._@:-]{0,63}$/;
@@ -84,26 +84,34 @@ export class TokenStore {
     this.#refresh();
     if (this.entries.some((e) => e.name === name)) throw new Error(`token "${name}" already exists; revoke it first`);
     const token = generateToken();
-    this.entries.push({ name, hash: hashToken(token), scope });
-    this.#write();
+    const next = [...this.entries, { name, hash: hashToken(token), scope }];
+    this.#write(next);
+    this.entries = next;
     return token;
   }
 
   revoke(name) {
     this.#refresh();
-    const before = this.entries.length;
-    this.entries = this.entries.filter((e) => e.name !== name);
-    if (this.entries.length === before) return false;
-    this.#write();
+    const next = this.entries.filter((e) => e.name !== name);
+    if (next.length === this.entries.length) return false;
+    this.#write(next);
+    this.entries = next;
     return true;
   }
 
-  #write() {
+  #write(entries) {
     mkdirSync(dirname(this.file), { recursive: true });
     const body = '# tailnet-artifacts publish tokens: <name> sha256:<hex> scope=<publish|admin>\n'
-      + this.entries.map((e) => `${e.name} sha256:${e.hash} scope=${e.scope}`).join('\n') + '\n';
-    writeFileSync(this.file, body, { mode: 0o600 });
-    chmodSync(this.file, 0o600);
+      + entries.map((e) => `${e.name} sha256:${e.hash} scope=${e.scope}`).join('\n') + '\n';
+    const tmp = `${this.file}.${randomBytes(4).toString('hex')}.tmp`;
+    try {
+      writeFileSync(tmp, body, { mode: 0o600, flag: 'wx' });
+      chmodSync(tmp, 0o600);
+      renameSync(tmp, this.file);
+    } catch (err) {
+      try { unlinkSync(tmp); } catch { /* ignore cleanup error */ }
+      throw err;
+    }
     this.mtimeMs = statSync(this.file).mtimeMs;
   }
 }

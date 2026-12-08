@@ -193,8 +193,9 @@ extra accounts or configuration:
 - ShipStatic serves `X-Robots-Tag: noindex` and requires no password prompt.
 - Your `tailnet-artifacts` server stays 100% private behind Tailscale (no Funnel or
   inbound tunnels required). Never share secrets or private customer data.
-- For standalone CLI drops without a server, see
-  [examples/shipstatic-drop/](examples/shipstatic-drop/README.md).
+- From the CLI, run `artifacts share <id> [--version N] [--force] [--url-only]` (or
+  see [examples/shipstatic-drop/](examples/shipstatic-drop/README.md) for standalone
+  drops without a server).
 
 ## Configuration
 

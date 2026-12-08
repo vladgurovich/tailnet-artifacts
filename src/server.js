@@ -18,6 +18,19 @@ const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), 'static');
 export const VERSION = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8')).version;
 const STATIC_FILES = new Set(['app.css', 'app.js', 'shell.js', 'share.js', 'icon.svg']);
 const ID_SEG = '([a-z0-9][a-z0-9-]{0,62})';
+const RE_STATIC = /^\/static\/([\w.-]+)$/;
+const RE_ART_NO_SLASH = new RegExp(`^/a/${ID_SEG}$`);
+const RE_ART_SHELL = new RegExp(`^/a/${ID_SEG}/$`);
+const RE_ART_INFO = new RegExp(`^/a/${ID_SEG}/info$`);
+const RE_ART_LATEST = new RegExp(`^/a/${ID_SEG}/latest/(.*)$`);
+const RE_ART_VER_NO_SLASH = new RegExp(`^/a/${ID_SEG}/v/(\\d{1,6})$`);
+const RE_ART_VER_CONTENT = new RegExp(`^/a/${ID_SEG}/v/(\\d{1,6})/(.*)$`);
+const RE_API_EVENTS = new RegExp(`^/api/artifacts/${ID_SEG}/events$`);
+const RE_API_ARTIFACT = new RegExp(`^/api/artifacts/${ID_SEG}$`);
+const RE_API_VERSIONS = new RegExp(`^/api/artifacts/${ID_SEG}/versions$`);
+const RE_API_PIN = new RegExp(`^/api/artifacts/${ID_SEG}/pin$`);
+const RE_API_EXTEND = new RegExp(`^/api/artifacts/${ID_SEG}/extend$`);
+const RE_API_SHARE = new RegExp(`^/api/artifacts/${ID_SEG}/share$`);
 const LOOPBACK = new Set(['localhost', '127.0.0.1', '::1']);
 const TEXT_PREVIEW_BYTES = 2 * 1024 * 1024;
 
@@ -442,7 +455,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
     if (path === '/healthz') return sendJson(res, 200, { ok: true, version: VERSION, artifacts: store.list().length });
 
     if (method === 'GET' || method === 'HEAD') {
-      if ((m = /^\/static\/([\w.-]+)$/.exec(path))) return serveStatic(res, m[1]);
+      if ((m = RE_STATIC.exec(path))) return serveStatic(res, m[1]);
       if (path === '/') {
         const urls = urlsFor(req);
         return sendPage(res, 200, pages.galleryPage({
@@ -450,10 +463,10 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
           totalBytes: store.totalBytes(), maxBytes: cfg.maxDataBytes, now: store.now(),
         }));
       }
-      if ((m = new RegExp(`^/a/${ID_SEG}$`).exec(path))) {
+      if ((m = RE_ART_NO_SLASH.exec(path))) {
         return send(res, 301, '', { Location: `/a/${m[1]}/${url.search}` });
       }
-      if ((m = new RegExp(`^/a/${ID_SEG}/$`).exec(path))) {
+      if ((m = RE_ART_SHELL.exec(path))) {
         const found = store.lookup(m[1]);
         if (found.state === 'gone') return sendPage(res, 410, pages.gonePage(found.tombstone));
         if (found.state === 'missing') return sendPage(res, 404, pages.notFoundPage());
@@ -462,21 +475,21 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         const n = meta.versions.some((v) => v.n === asked) ? asked : meta.current;
         return sendPage(res, 200, pages.shellPage({ meta, n, follow: n === meta.current, urls: urlsFor(req), canManage: canManage(req), now: store.now() }));
       }
-      if ((m = new RegExp(`^/a/${ID_SEG}/info$`).exec(path))) {
+      if ((m = RE_ART_INFO.exec(path))) {
         const found = store.lookup(m[1]);
         if (found.state === 'gone') return sendPage(res, 410, pages.gonePage(found.tombstone));
         if (found.state === 'missing') return sendPage(res, 404, pages.notFoundPage());
         return sendPage(res, 200, pages.infoPage({ meta: found.meta, urls: urlsFor(req), canManage: canManage(req), now: store.now() }));
       }
-      if ((m = new RegExp(`^/a/${ID_SEG}/latest/(.*)$`).exec(path))) {
+      if ((m = RE_ART_LATEST.exec(path))) {
         const found = store.lookup(m[1]);
         if (found.state !== 'live') return sendPage(res, found.state === 'gone' ? 410 : 404, found.state === 'gone' ? pages.gonePage(found.tombstone) : pages.notFoundPage());
         return send(res, 302, '', { Location: `/a/${m[1]}/v/${found.meta.current}/${m[2]}${url.search}`, 'Cache-Control': 'no-store' });
       }
-      if ((m = new RegExp(`^/a/${ID_SEG}/v/(\\d{1,6})$`).exec(path))) {
+      if ((m = RE_ART_VER_NO_SLASH.exec(path))) {
         return send(res, 301, '', { Location: `${path}/${url.search}` });
       }
-      if ((m = new RegExp(`^/a/${ID_SEG}/v/(\\d{1,6})/(.*)$`).exec(path))) {
+      if ((m = RE_ART_VER_CONTENT.exec(path))) {
         return serveContent(req, res, m[1], Number(m[2]), m[3], url.search);
       }
       if (path === '/api/artifacts') {
@@ -486,8 +499,8 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
       if (path === '/api/whoami') {
         return sendJson(res, 200, { viewer: viewer(req), token: bearer(req), canManage: canManage(req) });
       }
-      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}/events$`).exec(path))) return events(req, res, m[1]);
-      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}$`).exec(path))) {
+      if ((m = RE_API_EVENTS.exec(path))) return events(req, res, m[1]);
+      if ((m = RE_API_ARTIFACT.exec(path))) {
         const found = store.lookup(m[1]);
         if (found.state === 'gone') throw new HttpError(410, 'gone', `artifact ${m[1]} has expired or was deleted`, { tombstone: found.tombstone });
         if (found.state === 'missing') throw new HttpError(404, 'not_found', `artifact ${m[1]} does not exist`);
@@ -497,14 +510,14 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
 
     if (method === 'POST') {
       if (path === '/api/artifacts') return publish(req, res, null);
-      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}/versions$`).exec(path))) return publish(req, res, m[1]);
-      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}/pin$`).exec(path))) {
+      if ((m = RE_API_VERSIONS.exec(path))) return publish(req, res, m[1]);
+      if ((m = RE_API_PIN.exec(path))) {
         requireManager(req, m[1]);
         const body = await readJson(req);
         const meta = await store.setPinned(m[1], body.pinned !== false);
         return sendJson(res, 200, artifactJson(meta, urlsFor(req)));
       }
-      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}/extend$`).exec(path))) {
+      if ((m = RE_API_EXTEND.exec(path))) {
         requireManager(req, m[1]);
         const body = await readJson(req);
         let ms;
@@ -512,7 +525,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         const meta = await store.extend(m[1], ms);
         return sendJson(res, 200, artifactJson(meta, urlsFor(req)));
       }
-      if ((m = new RegExp(`^/api/artifacts/${ID_SEG}/share$`).exec(path))) {
+      if ((m = RE_API_SHARE.exec(path))) {
         const actor = requireManager(req, m[1]);
         const body = await readJson(req);
         const found = store.lookup(m[1]);
@@ -582,7 +595,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
       }
     }
 
-    if (method === 'DELETE' && (m = new RegExp(`^/api/artifacts/${ID_SEG}$`).exec(path))) {
+    if (method === 'DELETE' && (m = RE_API_ARTIFACT.exec(path))) {
       const actor = requireManager(req, m[1]);
       const r = await store.remove(m[1], 'deleted');
       log('info', 'delete requested', { id: m[1], by: actor.token ?? actor.login });

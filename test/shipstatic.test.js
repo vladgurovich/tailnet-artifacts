@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, writeFile, readFile, readdir, rm, stat, symlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { shareToShipStatic, SHIPSTATIC_TTL_MS } from '../src/shipstatic.js';
+import { execFile } from 'node:child_process';
+import { shareToShipStatic, safeChildEnv, SHIPSTATIC_TTL_MS } from '../src/shipstatic.js';
 import { Store } from '../src/store.js';
+import { TokenStore } from '../src/tokens.js';
 import { createApp } from '../src/server.js';
-import { publish } from '../src/cli/client.js';
+import { publish, shareArtifact } from '../src/cli/client.js';
+import { detectKind } from '../src/store.js';
 import { tempDir, testConfig, Clock, OWNER, STRANGER, file } from './helpers.js';
 
 test('shareToShipStatic stages files under /s/<token>/ with blank root, trailing slash, and 72h expiry', async () => {
@@ -258,6 +261,97 @@ test('POST /api/artifacts/:id/share auth, reuse, coalescing, force, errors, and 
     assert.equal(rGone.status, 410);
   } finally {
     await app.close();
+    await tmp.cleanup();
+  }
+});
+
+test('shareArtifact client helper and .env.example text detection', async () => {
+  assert.deepEqual(detectKind([file('.env.example', 'FOO=bar')]), { kind: 'text', entry: '.env.example' });
+  assert.deepEqual(detectKind([file('app.env.example', 'FOO=bar')]), { kind: 'text', entry: 'app.env.example' });
+
+  const tmp = await tempDir();
+  const clock = new Clock(Date.UTC(2026, 5, 1));
+  const app = await createApp(testConfig(tmp.dir), {
+    log: () => {},
+    now: clock.now,
+    async shipShare({ version, now }) {
+      return {
+        url: 'https://cli-drop.shipstatic.com/s/tokcli/',
+        deployment: 'cli-drop.shipstatic.com',
+        version,
+        createdAt: now(),
+        expiresAt: now() + SHIPSTATIC_TTL_MS,
+      };
+    },
+  });
+  const token = app.tokens.create('cli-agent');
+  const addr = await app.listen();
+  const base = `http://127.0.0.1:${addr.port}`;
+  try {
+    const pub = await publish({ url: base, token, files: [file('index.html', '<h1>hi</h1>')], options: { name: 'CLI Share' } });
+    const res = await shareArtifact({ url: base, token, id: pub.id });
+    assert.equal(res.share.url, 'https://cli-drop.shipstatic.com/s/tokcli/');
+    assert.equal(res.reused, false);
+    const res2 = await shareArtifact({ url: base, token, id: pub.id, version: 1 });
+    assert.equal(res2.reused, true);
+    const res3 = await shareArtifact({ url: base, token, id: pub.id, force: true });
+    assert.equal(res3.reused, false);
+
+    // Client error handling: missing url/token, 404, timeout -> exitCode 7
+    await assert.rejects(() => shareArtifact({ url: '', token, id: pub.id }), (e) => e.exitCode === 2);
+    await assert.rejects(() => shareArtifact({ url: base, token: '', id: pub.id }), (e) => e.exitCode === 2);
+    await assert.rejects(() => shareArtifact({ url: base, token, id: 'no-such-aaaa' }), (e) => e.exitCode === 5);
+    await assert.rejects(
+      () => publish({
+        url: base, token, files: [file('a.html', 'x')], options: {}, timeoutMs: 20,
+        fetchImpl: (_u, { signal }) => new Promise((_res, rej) => {
+          signal.addEventListener('abort', () => rej(signal.reason));
+        }),
+      }),
+      (e) => e.code === 'network' && e.exitCode === 7 && /timed out/i.test(e.message),
+    );
+  } finally {
+    await app.close();
+    await tmp.cleanup();
+  }
+});
+
+test('artifacts share CLI argument validation, safeChildEnv, linear path conflicts, and atomic token writes', async () => {
+  // safeChildEnv isolates secrets and sets HOME/cache to the private dir
+  const env = safeChildEnv('/tmp/private-cache-xyz');
+  assert.equal(env.HOME, '/tmp/private-cache-xyz');
+  assert.equal(env.XDG_CACHE_HOME, '/tmp/private-cache-xyz');
+  assert.equal(env.ARTIFACTS_TOKEN, undefined);
+
+  // CLI validation: missing id and invalid --version exit with code 2
+  const runCli = (args) => new Promise((resolve) => {
+    execFile(process.execPath, ['bin/tailnet-artifacts.js', ...args], (err, stdout, stderr) => {
+      resolve({ code: err ? err.code : 0, stdout, stderr });
+    });
+  });
+  assert.equal((await runCli(['share'])).code, 2);
+  assert.equal((await runCli(['share', 'abc-1234', '--version', '0'])).code, 2);
+  assert.equal((await runCli(['share', 'abc-1234', '--version', '999999999'])).code, 2);
+
+  // Linear path-conflict check: reverse order, deeply nested, and mixed-case
+  const tmp = await tempDir();
+  try {
+    const store = new Store(testConfig(tmp.dir));
+    await store.init();
+    await assert.rejects(() => store.publish([file('a/b.html', '1'), file('a', '2')]), (e) => e.code === 'path_conflict');
+    await assert.rejects(() => store.publish([file('a/b/c.html', '1'), file('a/b', '2')]), (e) => e.code === 'path_conflict');
+    await assert.rejects(() => store.publish([file('A/b.html', '1'), file('a', '2')]), (e) => e.code === 'path_conflict');
+    await assert.rejects(() => store.publish([file('A', '1'), file('a/b.html', '2')]), (e) => e.code === 'path_conflict');
+
+    // Atomic token writes leave no .tmp files and preserve 0o600
+    const tokenFile = join(tmp.dir, 'tokens');
+    const ts = new TokenStore(tokenFile);
+    ts.create('alpha');
+    ts.revoke('alpha');
+    const entries = await readdir(tmp.dir);
+    assert.equal(entries.some((f) => f.endsWith('.tmp')), false);
+    assert.equal((await stat(tokenFile)).mode & 0o777, 0o600);
+  } finally {
     await tmp.cleanup();
   }
 });

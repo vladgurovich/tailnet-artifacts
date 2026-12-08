@@ -27,7 +27,7 @@ const MD_EXT = new Set(['.md', '.markdown']);
 export const TEXT_EXT = new Set([
   '.txt', '.log', '.json', '.jsonl', '.ndjson', '.csv', '.tsv', '.yaml', '.yml', '.toml', '.ini', '.xml',
   '.diff', '.patch', '.sql', '.sh', '.js', '.mjs', '.ts', '.tsx', '.jsx', '.py', '.rb', '.go', '.rs',
-  '.java', '.kt', '.c', '.h', '.cpp', '.css', '.env.example',
+  '.java', '.kt', '.c', '.h', '.cpp', '.css',
 ]);
 
 export function detectKind(files, entryHint) {
@@ -38,7 +38,7 @@ export function detectKind(files, entryHint) {
     if (IMAGE_EXT.has(ext)) return { kind: 'image', entry: p };
     if (ext === '.pdf') return { kind: 'pdf', entry: p };
     if (MD_EXT.has(ext)) return { kind: 'markdown', entry: p };
-    if (TEXT_EXT.has(ext)) return { kind: 'text', entry: p };
+    if (TEXT_EXT.has(ext) || p.toLowerCase().endsWith('.env.example')) return { kind: 'text', entry: p };
     return { kind: 'file', entry: p };
   }
   const paths = new Set(files.map((f) => f.path));
@@ -368,6 +368,7 @@ export class Store extends EventEmitter {
     if (!Array.isArray(files) || files.length === 0) throw new HttpError(400, 'empty', 'nothing to publish');
     if (files.length > this.cfg.maxFiles) throw new HttpError(413, 'too_many_files', `too many files (${files.length} > ${this.cfg.maxFiles})`);
     const seen = new Set();
+    const dirs = new Set();
     let total = 0;
     for (const f of files) {
       const p = safeRelPath(f.path);
@@ -375,8 +376,13 @@ export class Store extends EventEmitter {
       const lower = p.toLowerCase();
       if (seen.has(lower)) throw new HttpError(400, 'duplicate_path', `duplicate file path: ${p}`);
       // A file and a directory with the same name cannot coexist.
-      for (const s of seen) {
-        if (s.startsWith(`${lower}/`) || lower.startsWith(`${s}/`)) throw new HttpError(400, 'path_conflict', `path conflicts with another file: ${p}`);
+      if (dirs.has(lower)) throw new HttpError(400, 'path_conflict', `path conflicts with another file: ${p}`);
+      let slash = lower.indexOf('/');
+      while (slash !== -1) {
+        const dir = lower.slice(0, slash);
+        if (seen.has(dir)) throw new HttpError(400, 'path_conflict', `path conflicts with another file: ${p}`);
+        dirs.add(dir);
+        slash = lower.indexOf('/', slash + 1);
       }
       seen.add(lower);
       f.path = p;

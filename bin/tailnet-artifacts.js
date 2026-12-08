@@ -5,7 +5,7 @@ import { loadConfig, withPublicUrl } from '../src/config.js';
 import { createApp, defaultLog } from '../src/server.js';
 import { Store } from '../src/store.js';
 import { TokenStore, SCOPES, DEFAULT_SCOPE } from '../src/tokens.js';
-import { clientConfig, collectFiles, publish, screenshot, CliError } from '../src/cli/client.js';
+import { clientConfig, collectFiles, publish, shareArtifact, screenshot, CliError } from '../src/cli/client.js';
 import { login, readToken, doctor, formatDoctor } from '../src/cli/setup.js';
 import { installSkill, uninstallSkill, skillStatus, bundledSkill, SKILL_SOURCE } from '../src/cli/skill.js';
 import { detectTailscaleUrl, waitForTailscaleUrl } from '../src/tailscale.js';
@@ -32,6 +32,8 @@ Publishing (client):
                                [--include-hidden]
   artifacts screenshot <url>   [--name "Title"] [--to <id>] [--mobile] [--viewport 1280,800]
                                [--no-full-page] [--wait 1000] [publish options...]
+  artifacts share <id>         [--version N] [--force] [--url-only]
+                               publish a 72h anonymous public link via ShipStatic
 
   Client config: ARTIFACTS_URL, ARTIFACTS_TOKEN, ARTIFACTS_BY
                  or ~/.config/tailnet-artifacts/{config.json,token} (written by login)
@@ -85,6 +87,7 @@ async function main(argv) {
     case 'skill': return cmdSkill(rest);
     case 'publish': return cmdPublish(rest);
     case 'screenshot': return cmdScreenshot(rest);
+    case 'share': return cmdShare(rest);
     case 'serve': return cmdServe(rest);
     case 'gc': return cmdGc(rest);
     case 'token': return cmdToken(rest);
@@ -186,6 +189,28 @@ async function cmdScreenshot(args) {
   } finally {
     await shot.cleanup();
   }
+}
+
+async function cmdShare(args) {
+  const { values, positionals } = parseArgs({
+    args,
+    options: {
+      version: { type: 'string' },
+      force: { type: 'boolean' },
+      'url-only': { type: 'boolean' },
+    },
+    allowPositionals: true,
+  });
+  if (positionals.length !== 1) throw usage('share takes exactly one artifact id');
+  let version;
+  if (values.version != null) {
+    if (!/^[1-9]\d{0,5}$/.test(values.version)) throw usage(`--version must be a positive integer, got "${values.version}"`);
+    version = Number(values.version);
+  }
+  const cc = clientConfig();
+  const result = await shareArtifact({ url: cc.url, token: cc.token, id: positionals[0], version, force: !!values.force });
+  if (values['url-only']) console.log(result.share.url);
+  else console.log(JSON.stringify(result, null, 2));
 }
 
 async function cmdServe(args) {

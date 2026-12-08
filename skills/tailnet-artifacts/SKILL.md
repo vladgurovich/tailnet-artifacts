@@ -30,6 +30,9 @@ artifacts publish <file-or-dir> --name "<short title>" --by <your agent name> --
 - Screenshots of a running page (dev server, deployed site):
   `artifacts screenshot <url> --name "<title>"`. Add `--mobile` for a 390×844
   phone-sized view.
+- Sharing outside the tailnet (only when the user explicitly asks for a public link):
+  `artifacts share <id>` creates a 72-hour anonymous public link via ShipStatic.
+  Never share secrets or private data publicly.
 - Artifacts expire 7 days after the last publish. Use `--keep` only when the user
   asks to keep something.
 - Never publish secrets, credentials, or private customer data.

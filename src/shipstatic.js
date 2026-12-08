@@ -101,20 +101,37 @@ async function copyTreeNoSymlinks(srcDir, destDir) {
   }
 }
 
-function safeChildEnv() {
+let processCacheDirPromise = null;
+function getPrivateCacheDir() {
+  if (!processCacheDirPromise) {
+    processCacheDirPromise = mkdtemp(join(tmpdir(), 'ta-shipstatic-cache-')).catch((err) => {
+      processCacheDirPromise = null;
+      throw err;
+    });
+  }
+  return processCacheDirPromise;
+}
+
+export function safeChildEnv(cacheDir) {
   const out = {};
-  for (const k of ['PATH', 'HOME', 'TMPDIR', 'TEMP', 'TMP', 'XDG_CACHE_HOME', 'npm_config_cache']) {
+  for (const k of ['PATH', 'TMPDIR', 'TEMP', 'TMP']) {
     if (process.env[k]) out[k] = process.env[k];
   }
+  // Always give npx a private, writable HOME and npm cache inside tmpdir() so it
+  // works under systemd ProtectHome=true without shared /tmp symlink risks.
+  out.HOME = cacheDir;
+  out.XDG_CACHE_HOME = cacheDir;
+  out.npm_config_cache = process.env.npm_config_cache || join(cacheDir, 'npm');
   return out;
 }
 
-function defaultRunShip(dir, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
+async function defaultRunShip(dir, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const pkg = process.env.ARTIFACTS_SHIPSTATIC_PKG || SHIPSTATIC_PKG;
+  const cacheDir = await getPrivateCacheDir();
   return new Promise((resolve, reject) => {
     const p = spawn('npx', ['-y', pkg, dir, '--no-path-detect', '--no-spa-detect', '--json'], {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: safeChildEnv(),
+      env: safeChildEnv(cacheDir),
     });
     let stdout = '';
     let stderr = '';

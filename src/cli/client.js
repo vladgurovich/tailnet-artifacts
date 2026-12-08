@@ -1,4 +1,4 @@
-// Publishing client used by `artifacts publish` / `artifacts screenshot`.
+// Publishing and sharing client used by `artifacts publish` / `screenshot` / `share`.
 import { readFile, readdir, lstat, mkdtemp, rm, stat } from 'node:fs/promises';
 import { readFileSync } from 'node:fs';
 import { basename, join, relative, sep } from 'node:path';
@@ -99,7 +99,7 @@ export async function collectFiles(target, {
   return Promise.all(found.map(async (f) => ({ path: f.path, data: await readFile(f.full) })));
 }
 
-export async function publish({ url, token, files, options, fetchImpl = fetch }) {
+export async function publish({ url, token, files, options, fetchImpl = fetch, timeoutMs = 120_000 }) {
   if (!url) throw new CliError('no_url', 'no server URL: set ARTIFACTS_URL or "url" in ~/.config/tailnet-artifacts/config.json', { exitCode: 2 });
   if (!token) throw new CliError('no_token', 'no publish token: set ARTIFACTS_TOKEN or write it to ~/.config/tailnet-artifacts/token', { exitCode: 2 });
   const endpoint = options.to
@@ -108,6 +108,7 @@ export async function publish({ url, token, files, options, fetchImpl = fetch })
   const { to: _to, ...wireOptions } = options;
   const body = encodeBundle(files, stripNulls(wireOptions));
   let res;
+  let text;
   try {
     res = await fetchImpl(endpoint, {
       method: 'POST',
@@ -115,12 +116,14 @@ export async function publish({ url, token, files, options, fetchImpl = fetch })
       body,
       // Never re-send the token or the upload to wherever a redirect points.
       redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
     });
+    text = await res.text();
   } catch (e) {
     const cause = e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : '';
-    throw new CliError('network', `could not reach ${url}: ${e.message}${cause}`, { exitCode: 7 });
+    const detail = e.name === 'TimeoutError' ? `timed out after ${Math.round(timeoutMs / 1000)}s` : `${e.message}${cause}`;
+    throw new CliError('network', `could not reach ${url}: ${detail}`, { exitCode: 7 });
   }
-  const text = await res.text();
   let json;
   try { json = JSON.parse(text); } catch { json = null; }
   if (!res.ok) {
@@ -128,6 +131,38 @@ export async function publish({ url, token, files, options, fetchImpl = fetch })
       { exitCode: exitCodeFor(res.status), status: res.status, body: json });
   }
   if (!json?.links?.latest || !json.id) {
+    throw new CliError('bad_response', `unexpected response from ${endpoint} (is ARTIFACTS_URL pointing at tailnet-artifacts?)`, { status: res.status });
+  }
+  return json;
+}
+
+export async function shareArtifact({ url, token, id, version, force = false, fetchImpl = fetch, timeoutMs = 90_000 }) {
+  if (!url) throw new CliError('no_url', 'no server URL: set ARTIFACTS_URL or "url" in ~/.config/tailnet-artifacts/config.json', { exitCode: 2 });
+  if (!token) throw new CliError('no_token', 'no publish token: set ARTIFACTS_TOKEN or write it to ~/.config/tailnet-artifacts/token', { exitCode: 2 });
+  const endpoint = `${url}/api/artifacts/${encodeURIComponent(id)}/share`;
+  let res;
+  let text;
+  try {
+    res = await fetchImpl(endpoint, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify(stripNulls({ version, force })),
+      redirect: 'error',
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    text = await res.text();
+  } catch (e) {
+    const cause = e.cause ? ` (${[e.cause.code, e.cause.message].filter(Boolean).join(': ')})` : '';
+    const detail = e.name === 'TimeoutError' ? `timed out after ${Math.round(timeoutMs / 1000)}s` : `${e.message}${cause}`;
+    throw new CliError('network', `could not reach ${url}: ${detail}`, { exitCode: 7 });
+  }
+  let json;
+  try { json = JSON.parse(text); } catch { json = null; }
+  if (!res.ok) {
+    throw new CliError(json?.error || 'http_error', json?.message || `HTTP ${res.status}: ${text.slice(0, 200)}`,
+      { exitCode: exitCodeFor(res.status), status: res.status, body: json });
+  }
+  if (!json?.share?.url) {
     throw new CliError('bad_response', `unexpected response from ${endpoint} (is ARTIFACTS_URL pointing at tailnet-artifacts?)`, { status: res.status });
   }
   return json;
