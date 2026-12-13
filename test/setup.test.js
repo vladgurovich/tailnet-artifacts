@@ -202,7 +202,7 @@ test('doctor reports each check and fails on required problems', async () => {
   assert.match(down.checks.find((c) => c.name === 'server reachable').detail, /ECONNREFUSED/);
 
   const fakeHealth = async (url) => new Response(JSON.stringify(url.endsWith('/healthz') ? { ok: true, version: '9.9.0' } : { token: { name: 'x', scope: 'admin' } }));
-  const skew = await doctor({ env: { ARTIFACTS_URL: 'http://x', ARTIFACTS_TOKEN: 'ta_z' }, browser: false, fetchImpl: fakeHealth });
+  const skew = await doctor({ env: { ARTIFACTS_URL: 'https://x', ARTIFACTS_TOKEN: 'ta_z' }, browser: false, fetchImpl: fakeHealth });
   assert.equal(skew.checks.find((c) => c.name === 'versions').status, 'warn');
 });
 

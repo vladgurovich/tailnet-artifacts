@@ -11,6 +11,50 @@ import { parseSize } from '../util.js';
 const ALWAYS_SKIP = new Set(['.git', '.hg', '.svn', '.DS_Store', 'Thumbs.db']);
 const DEFAULT_MAX_BYTES = '50MB';
 const DEFAULT_MAX_FILES = 2000;
+const LOOPBACK_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
+const MAX_STDERR_BYTES = 16 * 1024;
+
+/** Normalize and validate a tailnet-artifacts server URL (HTTPS required outside loopback). */
+export function validateServerUrl(input) {
+  let u;
+  try {
+    u = new URL(input);
+  } catch {
+    throw new CliError('usage', `not a URL: ${input} (expected e.g. https://artifacts.example.ts.net)`, { exitCode: 2 });
+  }
+  if (!['http:', 'https:'].includes(u.protocol)) {
+    throw new CliError('usage', `URL must be http(s): ${input}`, { exitCode: 2 });
+  }
+  if (u.username || u.password) {
+    throw new CliError('usage', 'server URL must not contain embedded credentials', { exitCode: 2 });
+  }
+  if (u.protocol === 'http:' && !LOOPBACK_HOSTS.has(u.hostname.toLowerCase())) {
+    throw new CliError('usage', `refusing plain http:// for non-loopback server ${u.hostname}; use https://`, { exitCode: 2 });
+  }
+  return `${u.origin}${u.pathname}`.replace(/\/+$/, '');
+}
+
+/** Strip credentials, query string and fragment from a URL before logging or saving in notes. */
+export function redactUrl(input) {
+  try {
+    const u = new URL(input);
+    return `${u.origin}${u.pathname}`;
+  } catch {
+    return '(invalid URL)';
+  }
+}
+
+function originOf(raw) {
+  try { return new URL(raw).origin; } catch { return ''; }
+}
+
+function safeCliSubprocessEnv(env = process.env) {
+  const out = {};
+  for (const k of ['PATH', 'HOME', 'USERPROFILE', 'XDG_CACHE_HOME', 'TMPDIR', 'TEMP', 'TMP', 'PLAYWRIGHT_BROWSERS_PATH', 'npm_config_cache', 'DISPLAY', 'WAYLAND_DISPLAY']) {
+    if (env[k]) out[k] = env[k];
+  }
+  return out;
+}
 
 export class CliError extends Error {
   constructor(code, message, { exitCode = 1, status, body } = {}) {
@@ -39,11 +83,29 @@ export function clientConfig(env = process.env) {
   const dir = configDir(env);
   let file = {};
   try { file = JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8')); } catch { /* optional */ }
-  let token = env.ARTIFACTS_TOKEN || file.token;
-  if (!token) {
-    try { token = readFileSync(join(dir, 'token'), 'utf8').trim(); } catch { /* optional */ }
+  const savedUrl = (file.url || '').replace(/\/+$/, '');
+  const envUrl = (env.ARTIFACTS_URL || '').replace(/\/+$/, '');
+  const url = envUrl || savedUrl;
+
+  let token = env.ARTIFACTS_TOKEN;
+  if (!token && url) {
+    const targetOrigin = originOf(url);
+    // Prefer atomic origin-bound credentials.json when present.
+    let creds = null;
+    try { creds = JSON.parse(readFileSync(join(dir, 'credentials.json'), 'utf8')); } catch { /* legacy install */ }
+    if (creds && typeof creds.token === 'string' && typeof creds.origin === 'string') {
+      if (targetOrigin && creds.origin === targetOrigin) token = creds.token;
+    } else {
+      // Legacy fallback: only reuse saved token when target origin matches saved config.json URL.
+      const sameOrigin = !envUrl || (savedUrl && targetOrigin && targetOrigin === originOf(savedUrl));
+      if (sameOrigin) {
+        token = file.token;
+        if (!token) {
+          try { token = readFileSync(join(dir, 'token'), 'utf8').trim(); } catch { /* optional */ }
+        }
+      }
+    }
   }
-  const url = (env.ARTIFACTS_URL || file.url || '').replace(/\/+$/, '');
   return { url, token, by: env.ARTIFACTS_BY || file.by || null };
 }
 
@@ -102,9 +164,10 @@ export async function collectFiles(target, {
 export async function publish({ url, token, files, options, fetchImpl = fetch, timeoutMs = 120_000 }) {
   if (!url) throw new CliError('no_url', 'no server URL: set ARTIFACTS_URL or "url" in ~/.config/tailnet-artifacts/config.json', { exitCode: 2 });
   if (!token) throw new CliError('no_token', 'no publish token: set ARTIFACTS_TOKEN or write it to ~/.config/tailnet-artifacts/token', { exitCode: 2 });
+  const baseUrl = validateServerUrl(url);
   const endpoint = options.to
-    ? `${url}/api/artifacts/${encodeURIComponent(options.to)}/versions`
-    : `${url}/api/artifacts`;
+    ? `${baseUrl}/api/artifacts/${encodeURIComponent(options.to)}/versions`
+    : `${baseUrl}/api/artifacts`;
   const { to: _to, ...wireOptions } = options;
   const body = encodeBundle(files, stripNulls(wireOptions));
   let res;
@@ -139,7 +202,8 @@ export async function publish({ url, token, files, options, fetchImpl = fetch, t
 export async function shareArtifact({ url, token, id, version, force = false, fetchImpl = fetch, timeoutMs = 90_000 }) {
   if (!url) throw new CliError('no_url', 'no server URL: set ARTIFACTS_URL or "url" in ~/.config/tailnet-artifacts/config.json', { exitCode: 2 });
   if (!token) throw new CliError('no_token', 'no publish token: set ARTIFACTS_TOKEN or write it to ~/.config/tailnet-artifacts/token', { exitCode: 2 });
-  const endpoint = `${url}/api/artifacts/${encodeURIComponent(id)}/share`;
+  const baseUrl = validateServerUrl(url);
+  const endpoint = `${baseUrl}/api/artifacts/${encodeURIComponent(id)}/share`;
   let res;
   let text;
   try {
@@ -174,10 +238,16 @@ const PKG = JSON.parse(readFileSync(new URL('../../package.json', import.meta.ur
 export const PLAYWRIGHT_SPEC = `playwright@${PKG.devDependencies?.playwright ?? 'latest'}`;
 
 /** Take a screenshot with the Playwright CLI (via npx) and return its path. */
-export async function screenshot(targetUrl, { mobile = false, viewport = '1280,800', fullPage = true, waitMs = 0, pkg } = {}) {
+export async function screenshot(targetUrl, { mobile = false, viewport = '1280,800', fullPage = true, waitMs = 0, pkg, timeoutMs = 120_000 } = {}) {
+  let parsedTarget;
+  try { parsedTarget = new URL(targetUrl); } catch { throw new CliError('usage', `not a URL: ${targetUrl}`, { exitCode: 2 }); }
+  if (!['http:', 'https:'].includes(parsedTarget.protocol)) {
+    throw new CliError('usage', `screenshot URL must be http(s): ${parsedTarget.protocol}`, { exitCode: 2 });
+  }
   if (!/^\d{2,5},\d{2,5}$/.test(viewport)) {
     throw new CliError('usage', `--viewport must look like 1280,800, got "${viewport}"`, { exitCode: 2 });
   }
+  const safeTarget = redactUrl(targetUrl);
   const spec = pkg || process.env.ARTIFACTS_PLAYWRIGHT || PLAYWRIGHT_SPEC;
   const dir = await mkdtemp(join(tmpdir(), 'artifacts-shot-'));
   const cleanup = () => rm(dir, { recursive: true, force: true });
@@ -190,20 +260,43 @@ export async function screenshot(targetUrl, { mobile = false, viewport = '1280,8
   args.push(targetUrl, out);
   try {
     await new Promise((resolve, reject) => {
-      const p = spawn('npx', args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      const p = spawn('npx', args, {
+        stdio: ['ignore', 'ignore', 'pipe'],
+        cwd: dir,
+        detached: process.platform !== 'win32',
+        env: safeCliSubprocessEnv(),
+      });
       let stderr = '';
-      p.stderr.on('data', (d) => { stderr += d; });
-      p.on('error', (e) => reject(new CliError('screenshot_failed', `could not run npx: ${e.message}`)));
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        fn(val);
+      };
+      const timer = setTimeout(() => {
+        try {
+          if (process.platform !== 'win32' && p.pid) process.kill(-p.pid, 'SIGKILL');
+          else p.kill('SIGKILL');
+        } catch { /* already exited */ }
+        done(reject, new CliError('screenshot_failed', `screenshot of ${safeTarget} timed out after ${Math.round(timeoutMs / 1000)}s`));
+      }, timeoutMs);
+      timer.unref();
+      p.stderr.on('data', (d) => {
+        if (stderr.length < MAX_STDERR_BYTES) stderr += d.toString('utf8').slice(0, MAX_STDERR_BYTES - stderr.length);
+      });
+      p.on('error', (e) => done(reject, new CliError('screenshot_failed', `could not run npx: ${e.message}`)));
       p.on('close', (code) => {
-        if (code === 0) return resolve();
+        if (code === 0) return done(resolve);
         const detail = stderr
+          .replaceAll(targetUrl, safeTarget)
           .replace(/\x1b\[[0-9;]*m/g, '') // terminal colours
           .replace(/[╔╗╚╝║═]+/g, '') // Playwright's box drawing
           .replace(/\s+/g, ' ').trim().slice(-600);
         const hint = /Executable doesn't exist|browserType\.launch/i.test(stderr)
           ? ` Install the browser with: npx -y ${spec} install chromium`
           : '';
-        reject(new CliError('screenshot_failed', `screenshot of ${targetUrl} failed (${spec}, exit ${code}): ${detail}${hint}`));
+        done(reject, new CliError('screenshot_failed', `screenshot of ${safeTarget} failed (${spec}, exit ${code}): ${detail}${hint}`));
       });
     });
   } catch (e) {

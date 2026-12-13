@@ -26,7 +26,8 @@ Read this before exposing it to anyone else. To report a vulnerability, see
   can only change or delete artifacts it created, so a leaked agent token cannot
   rewrite or wipe other publishers' work. `admin` tokens can change everything.
   Ownership follows the token *name*: recreating a revoked token under the same name
-  restores control of its artifacts.
+  restores control of its artifacts. Legacy token entries written before v0.3.0
+  without an explicit scope are treated as `admin`; recreate them to narrow scope.
 - **A publish token can still fill the storage.** It can create new artifacts until
   `ARTIFACTS_MAX_DATA_SIZE`, after which every publisher gets HTTP 507. Revoke the
   token and delete its artifacts if that happens.
@@ -58,11 +59,12 @@ Read this before exposing it to anyone else. To report a vulnerability, see
 - **Server-side thumbnail generation (optional).** When `ARTIFACTS_THUMBNAILS` is
   `auto` (default) or `on` and system Chromium is installed, the server renders
   HTML, site, Markdown and text artifacts one at a time in headless Chromium
-  against an ephemeral loopback server that exposes only that version (no `/api/*`,
-  no tokens, no other artifacts). Chromium runs with an allowlisted environment and
-  blocks outbound network, DNS, WebRTC UDP, and other loopback ports
+  (with `--no-sandbox` for unprivileged Docker/LXC compatibility, under the server's
+  OS user) against an ephemeral loopback server exposing only that version. Chromium
+  runs with an allowlisted environment and best-effort browser network flags
   (`--proxy-server`, `--proxy-bypass-list=<-loopback>;127.0.0.1:<port>`,
-  `--host-resolver-rules`, `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`).
+  `--host-resolver-rules`, `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`);
+  these are defense-in-depth restrictions, not OS-level network/sandbox isolation.
   PDFs are rendered with `pdftoppm` to a bounded PNG (max 1280px, 5 MB cap). All
   thumbnails count toward `ARTIFACTS_MAX_DATA_SIZE`. Set `ARTIFACTS_THUMBNAILS=off`
   if you do not want the server to execute untrusted artifact HTML in headless

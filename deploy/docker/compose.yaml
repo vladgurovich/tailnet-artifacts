@@ -34,6 +34,7 @@ services:
       ARTIFACTS_OWNERS: ${ARTIFACTS_OWNERS:-}
       ARTIFACTS_DEFAULT_TTL: ${ARTIFACTS_DEFAULT_TTL:-7d}
       ARTIFACTS_MAX_DATA_SIZE: ${ARTIFACTS_MAX_DATA_SIZE:-8GB}
+      ARTIFACTS_THUMBNAILS: ${ARTIFACTS_THUMBNAILS:-auto}
     volumes:
       - artifacts-data:/data
     restart: unless-stopped

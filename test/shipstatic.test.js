@@ -224,10 +224,14 @@ test('POST /api/artifacts/:id/share auth, reuse, coalescing, force, errors, and 
     assert.equal((await r3.json()).reused, true);
     assert.equal(shipCalls, 1);
 
-    // GET /api/artifacts/:id includes active shares
-    const metaJson = await (await fetch(`${base}/api/artifacts/${pub.id}`)).json();
-    assert.equal(metaJson.shares.length, 1);
-    assert.equal(metaJson.shares[0].url, 'https://drop-1.shipstatic.com/s/tok1/');
+    // GET /api/artifacts/:id hides active shares from unauthenticated viewers, but returns them to owners/creators
+    const anonMeta = await (await fetch(`${base}/api/artifacts/${pub.id}`)).json();
+    assert.deepEqual(anonMeta.shares, []);
+    const ownerMeta = await (await fetch(`${base}/api/artifacts/${pub.id}`, { headers: OWNER })).json();
+    assert.equal(ownerMeta.shares.length, 1);
+    assert.equal(ownerMeta.shares[0].url, 'https://drop-1.shipstatic.com/s/tok1/');
+    const creatorMeta = await (await fetch(`${base}/api/artifacts/${pub.id}`, { headers: { Authorization: `Bearer ${token}` } })).json();
+    assert.equal(creatorMeta.shares.length, 1);
 
     // Owner pages render unified share dialog + active public link attribute
     const galleryHtml = await (await fetch(`${base}/`, { headers: OWNER })).text();

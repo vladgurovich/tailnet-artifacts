@@ -5,7 +5,7 @@ import { loadConfig, withPublicUrl } from '../src/config.js';
 import { createApp, defaultLog } from '../src/server.js';
 import { Store } from '../src/store.js';
 import { TokenStore, SCOPES, DEFAULT_SCOPE } from '../src/tokens.js';
-import { clientConfig, collectFiles, publish, shareArtifact, screenshot, CliError } from '../src/cli/client.js';
+import { clientConfig, collectFiles, publish, shareArtifact, screenshot, redactUrl, CliError } from '../src/cli/client.js';
 import { login, readToken, doctor, formatDoctor } from '../src/cli/setup.js';
 import { installSkill, uninstallSkill, skillStatus, bundledSkill, SKILL_SOURCE } from '../src/cli/skill.js';
 import { detectTailscaleUrl, waitForTailscaleUrl } from '../src/tailscale.js';
@@ -171,7 +171,11 @@ async function cmdScreenshot(args) {
   });
   if (positionals.length !== 1) throw usage('screenshot takes exactly one URL');
   const target = positionals[0];
-  try { new URL(target); } catch { throw usage(`not a URL: ${target}`); }
+  let parsedTarget;
+  try { parsedTarget = new URL(target); } catch { throw usage('invalid screenshot URL'); }
+  if (!['http:', 'https:'].includes(parsedTarget.protocol)) {
+    throw usage(`screenshot URL must be http(s): ${parsedTarget.protocol}`);
+  }
   const options = publishOptions(values);
   const shot = await screenshot(target, {
     mobile: values.mobile,
@@ -182,8 +186,9 @@ async function cmdScreenshot(args) {
   try {
     const files = await collectFiles(shot.path);
     const opts = options;
-    if (!opts.name && !opts.to) opts.name = `Screenshot ${new URL(target).host}${new URL(target).pathname}`.replace(/\/$/, '');
-    if (!opts.note) opts.note = `Screenshot of ${target}${values.mobile ? ' (mobile)' : ''}`;
+    const redacted = redactUrl(target);
+    if (!opts.name && !opts.to) opts.name = `Screenshot ${parsedTarget.host}${parsedTarget.pathname}`.replace(/\/$/, '');
+    if (!opts.note) opts.note = `Screenshot of ${redacted}${values.mobile ? ' (mobile)' : ''}`;
     const cc = clientConfig();
     const result = await publish({ url: cc.url, token: cc.token, files, options: opts });
     printResult(result, values['url-only']);
@@ -217,6 +222,15 @@ async function cmdShare(args) {
 async function cmdServe(args) {
   const { values } = parseArgs({ args, options: { config: { type: 'string' } } });
   let cfg = loadConfig({ file: values.config });
+  if (!['127.0.0.1', '::1', 'localhost'].includes(cfg.host) && cfg.identity === 'tailscale') {
+    if (process.env.ARTIFACTS_ALLOW_UNSAFE_BIND !== '1') {
+      throw new Error(
+        `refusing to bind ${cfg.host} with identity="tailscale" (direct callers could spoof Tailscale-User-* headers). `
+        + 'Keep ARTIFACTS_HOST=127.0.0.1 behind `tailscale serve`, set ARTIFACTS_IDENTITY=none, or set ARTIFACTS_ALLOW_UNSAFE_BIND=1 if you have an upstream proxy that strips those headers.',
+      );
+    }
+    defaultLog('warn', 'identity "tailscale" trusts Tailscale-User-* headers; ensure your upstream proxy strips them');
+  }
   if (!cfg.publicUrl && cfg.identity === 'tailscale') {
     const waitMs = parseWait(process.env.ARTIFACTS_TAILSCALE_WAIT);
     const ts = await waitForTailscaleUrl({
@@ -238,9 +252,6 @@ async function cmdServe(args) {
   if (!app.tokens.list().length) defaultLog('warn', 'no publish tokens configured; create one with the "token create <name>" command (see docs/configuration.md#tokens)');
   if (!cfg.publicUrl) defaultLog('warn', 'ARTIFACTS_PUBLIC_URL is not set and could not be detected from tailscale: only loopback Host headers are accepted, so requests through tailscale serve will get 421');
   if (!cfg.owners.length) defaultLog('warn', 'ARTIFACTS_OWNERS is empty: nobody can pin, extend or delete from the browser');
-  if (cfg.host !== '127.0.0.1' && cfg.host !== '::1' && cfg.identity === 'tailscale') {
-    defaultLog('warn', 'identity "tailscale" trusts Tailscale-User-* headers; only expose the server through `tailscale serve`');
-  }
   const stop = async (sig) => {
     defaultLog('info', 'shutting down', { signal: sig });
     await app.close();

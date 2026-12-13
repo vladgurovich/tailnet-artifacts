@@ -61,6 +61,8 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
   const urlsFor = makeUrls(cfg);
   const subscribers = new Map(); // id -> Set<res>
   const inFlightShares = new Map(); // `${id}/${n}` -> Promise<share>
+  let activeShareRuns = 0;
+  const MAX_ACTIVE_SHARES = 4;
 
   const fanout = (event) => (data) => {
     for (const res of subscribers.get(data.id) ?? []) {
@@ -215,7 +217,14 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
     return (meta.shares ?? []).filter((s) => s.expiresAt > t);
   }
 
-  function artifactJson(meta, urls) {
+  function canSeeShares(req, meta) {
+    if (canManage(req)) return true;
+    const tok = bearer(req);
+    if (!tok) return false;
+    return tok.scope === 'admin' || creatorToken(meta) === tok.name;
+  }
+
+  function artifactJson(meta, urls, { includeShares = false } = {}) {
     return {
       id: meta.id,
       name: meta.name,
@@ -227,13 +236,15 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
       pinned: meta.pinned,
       createdBy: { token: creatorToken(meta) },
       links: { latest: urls.artifact(meta.id), info: urls.info(meta.id) },
-      shares: activeShares(meta).map((s) => ({
-        version: s.version,
-        url: s.url,
-        deployment: s.deployment ?? null,
-        createdAt: iso(s.createdAt),
-        expiresAt: iso(s.expiresAt),
-      })),
+      shares: includeShares
+        ? activeShares(meta).map((s) => ({
+          version: s.version,
+          url: s.url,
+          deployment: s.deployment ?? null,
+          createdAt: iso(s.createdAt),
+          expiresAt: iso(s.expiresAt),
+        }))
+        : [],
       versions: meta.versions.map((v) => ({
         n: v.n,
         kind: v.kind,
@@ -557,7 +568,13 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
       }
       if (path === '/api/artifacts') {
         const urls = urlsFor(req);
-        return sendJson(res, 200, { artifacts: store.list().map((a) => artifactJson(a, urls)) });
+        const manager = canManage(req);
+        const tok = manager ? null : bearer(req);
+        return sendJson(res, 200, {
+          artifacts: store.list().map((a) => artifactJson(a, urls, {
+            includeShares: manager || (!!tok && (tok.scope === 'admin' || creatorToken(a) === tok.name)),
+          })),
+        });
       }
       if (path === '/api/whoami') {
         return sendJson(res, 200, { viewer: viewer(req), token: bearer(req), canManage: canManage(req) });
@@ -567,7 +584,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         const found = store.lookup(m[1]);
         if (found.state === 'gone') throw new HttpError(410, 'gone', `artifact ${m[1]} has expired or was deleted`, { tombstone: found.tombstone });
         if (found.state === 'missing') throw new HttpError(404, 'not_found', `artifact ${m[1]} does not exist`);
-        return sendJson(res, 200, artifactJson(found.meta, urlsFor(req)));
+        return sendJson(res, 200, artifactJson(found.meta, urlsFor(req), { includeShares: canSeeShares(req, found.meta) }));
       }
     }
 
@@ -578,7 +595,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         requireManager(req, m[1]);
         const body = await readJson(req);
         const meta = await store.setPinned(m[1], body.pinned !== false);
-        return sendJson(res, 200, artifactJson(meta, urlsFor(req)));
+        return sendJson(res, 200, artifactJson(meta, urlsFor(req), { includeShares: true }));
       }
       if ((m = RE_API_EXTEND.exec(path))) {
         requireManager(req, m[1]);
@@ -586,7 +603,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         let ms;
         try { ms = parseDuration(body.ttl ?? '7d'); } catch (e) { throw new HttpError(400, 'bad_ttl', e.message); }
         const meta = await store.extend(m[1], ms);
-        return sendJson(res, 200, artifactJson(meta, urlsFor(req)));
+        return sendJson(res, 200, artifactJson(meta, urlsFor(req), { includeShares: true }));
       }
       if ((m = RE_API_SHARE.exec(path))) {
         const actor = requireManager(req, m[1]);
@@ -623,6 +640,10 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
           const share = await inFlightShares.get(key);
           return sendJson(res, 200, { share: formatShare(share), reused: true });
         }
+        if (activeShareRuns >= MAX_ACTIVE_SHARES) {
+          throw new HttpError(429, 'too_many_shares', 'too many public share uploads in progress; try again shortly');
+        }
+        activeShareRuns++;
 
         const run = (async () => {
           const needsWrapper = ['image', 'markdown', 'text', 'file'].includes(version.kind);
@@ -653,6 +674,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
           const share = await run;
           return sendJson(res, 201, { share: formatShare(share), reused: false });
         } finally {
+          activeShareRuns--;
           if (inFlightShares.get(key) === run) inFlightShares.delete(key);
         }
       }

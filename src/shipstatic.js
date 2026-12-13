@@ -125,30 +125,42 @@ export function safeChildEnv(cacheDir) {
   return out;
 }
 
+function killGroup(p, sig) {
+  if (!p.pid) return;
+  try {
+    if (process.platform !== 'win32') process.kill(-p.pid, sig);
+    else p.kill(sig);
+  } catch { /* already exited */ }
+}
+
 async function defaultRunShip(dir, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   const pkg = process.env.ARTIFACTS_SHIPSTATIC_PKG || SHIPSTATIC_PKG;
   const cacheDir = await getPrivateCacheDir();
   return new Promise((resolve, reject) => {
     const p = spawn('npx', ['-y', pkg, dir, '--no-path-detect', '--no-spa-detect', '--json'], {
       stdio: ['ignore', 'pipe', 'pipe'],
+      detached: process.platform !== 'win32',
       env: safeChildEnv(cacheDir),
     });
     let stdout = '';
     let stderr = '';
     let settled = false;
+    let timedOut = false;
+    let killTimer = null;
     const finish = (fn, val) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      clearTimeout(killTimer);
       fn(val);
     };
-    let killTimer;
     const timer = setTimeout(() => {
-      p.kill('SIGTERM');
-      killTimer = setTimeout(() => p.kill('SIGKILL'), 3000);
+      timedOut = true;
+      killGroup(p, 'SIGTERM');
+      killTimer = setTimeout(() => killGroup(p, 'SIGKILL'), 3000);
+      killTimer.unref();
       finish(reject, new Error(`ShipStatic upload timed out after ${Math.round(timeoutMs / 1000)}s`));
     }, timeoutMs);
+    timer.unref();
 
     p.stdout.on('data', (d) => {
       if (stdout.length < MAX_OUTPUT_BYTES) stdout += d.toString('utf8').slice(0, MAX_OUTPUT_BYTES - stdout.length);
@@ -156,8 +168,13 @@ async function defaultRunShip(dir, { timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
     p.stderr.on('data', (d) => {
       if (stderr.length < MAX_OUTPUT_BYTES) stderr += d.toString('utf8').slice(0, MAX_OUTPUT_BYTES - stderr.length);
     });
-    p.on('error', (e) => finish(reject, new Error(`could not run npx ${pkg}: ${e.message}`)));
+    p.on('error', (e) => {
+      if (!timedOut) clearTimeout(killTimer);
+      finish(reject, new Error(`could not run npx ${pkg}: ${e.message}`));
+    });
     p.on('close', (code) => {
+      // Keep killTimer armed after a timeout so surviving descendants in the process group still get SIGKILL.
+      if (!timedOut) clearTimeout(killTimer);
       if (code !== 0) {
         return finish(reject, new Error(`ShipStatic upload failed (exit ${code}): ${(stderr || stdout).trim().slice(-500)}`));
       }
