@@ -154,7 +154,7 @@ export function galleryPage({ items, urls, viewer, canManage, totalBytes, maxByt
       ? `<img loading="lazy" alt="" src="${h(thumbSrc)}"${isImage ? '' : ' class="page-thumb"'} data-fallback-icon="${icon}">`
       : `<span class="icon" aria-hidden="true">${icon}</span>`;
     return `<li class="card">
-  <a class="thumb" href="${h(urls.artifact(m.id))}" aria-label="${h(m.name)}">${thumb}</a>
+  <a class="thumb" href="${h(urls.artifact(m.id))}" tabindex="-1" aria-hidden="true">${thumb}</a>
   <div class="meta">
     <a class="title" href="${h(urls.artifact(m.id))}">${h(m.name)}</a>
     <div class="sub"><span class="kind">${KIND_LABEL[v.kind] ?? v.kind}</span> · <a href="${h(urls.info(m.id))}">v${m.current}</a> · ${time(m.updatedAt)}${sourceLine(v) ? ` · ${sourceLine(v)}` : ''}</div>

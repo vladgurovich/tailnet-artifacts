@@ -92,9 +92,9 @@ test('thumbnails: generated on publish, served with ETag, rendered in gallery, a
     assert.equal((await fetch(`${s.base}/a/${binArt.id}/thumb/1.png`)).status, 404);
     assert.equal((await fetch(`${s.base}/a/does-not-exist/thumb/1.png`)).status, 404);
 
-    // Gallery renders <img> with fallback icon data attribute and accessible link label
+    // Gallery renders <img> with fallback icon data attribute and decorative thumb link
     const gallery = await (await fetch(`${s.base}/`)).text();
-    assert.match(gallery, new RegExp(`aria-label="HTML card"><img loading="lazy" alt="" src="${s.base}/a/${htmlArt.id}/thumb/1\\.png" class="page-thumb" data-fallback-icon=`));
+    assert.match(gallery, new RegExp(`tabindex="-1" aria-hidden="true"><img loading="lazy" alt="" src="${s.base}/a/${htmlArt.id}/thumb/1\\.png" class="page-thumb" data-fallback-icon=`));
     assert.match(gallery, new RegExp(`<img loading="lazy" alt="" src="${s.base}/a/${pdfArt.id}/thumb/1\\.png"`));
     assert.match(gallery, new RegExp(`<img loading="lazy" alt="" src="${s.base}/a/${mdArt.id}/thumb/1\\.png"`));
     assert.match(gallery, new RegExp(`<img loading="lazy" alt="" src="${s.base}/a/${imgArt.id}/v/1/pic\\.png"`));
