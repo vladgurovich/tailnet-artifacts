@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.1 — 2026-12-13
 - **Fix:** mark decorative gallery thumbnail links `tabindex="-1" aria-hidden="true"` so screen readers and browser tests do not see duplicate links per card.
 
 ## 0.6.0 — 2026-12-13
