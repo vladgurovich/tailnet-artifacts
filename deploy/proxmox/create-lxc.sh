@@ -9,7 +9,7 @@
 set -euo pipefail
 
 REPO="vladgurovich/tailnet-artifacts"
-VERSION="v0.5.1"
+VERSION="v0.6.0"
 CTID=""
 HOSTNAME_="artifacts"
 STORAGE="local-lvm"

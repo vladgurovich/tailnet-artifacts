@@ -50,7 +50,7 @@ Set up tailnet-artifacts from https://github.com/vladgurovich/tailnet-artifacts
 **2. Publishing machine** (Node.js 22+, git, Tailscale):
 
 ```sh
-npm install -g git+https://github.com/vladgurovich/tailnet-artifacts.git#v0.5.1
+npm install -g git+https://github.com/vladgurovich/tailnet-artifacts.git#v0.6.0
 artifacts login https://artifacts.<tailnet>.ts.net   # paste the publish token
 artifacts skill install                              # optional: teach your AI agents
 artifacts doctor                                     # verify server, token, skill, browser

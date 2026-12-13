@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-13
 - **Server-side gallery thumbnails (optional):** automatic 16:10 gallery previews for HTML, sites, Markdown and text (via system headless Chromium) and PDFs (via `pdftoppm` from `poppler-utils`), served at `/a/<id>/thumb/<n>.png`, counted toward `ARTIFACTS_MAX_DATA_SIZE`, backfilled on startup, and falling back cleanly to icons when absent (`ARTIFACTS_THUMBNAILS=auto|on|off`). Updated Docker image and Proxmox LXC script (1 GB RAM default + upgrade warning).
 - **72-hour public sharing via ShipStatic:** owners get a unified **Share** dialog (direct tailnet link + 72h anonymous ShipStatic link with one-click copy and expiry info), plus `artifacts share <id>` and `POST /api/artifacts/<id>/share`.
 - **Multi-harness skill install:** `artifacts skill install` adds `antigravity`, `gemini`, and `cursor` targets (auto-detected when their config dir exists, or selectable via `--target`).
