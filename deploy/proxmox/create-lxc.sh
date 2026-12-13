@@ -91,7 +91,26 @@ if [ -n "$UPGRADE_CTID" ]; then
     echo "Increase it with: pct set $CTID --memory 1024  (or set ARTIFACTS_THUMBNAILS=off in /etc/tailnet-artifacts.env)"
   fi
   in_ct "set -e
-(command -v chromium >/dev/null 2>&1 && command -v pdftoppm >/dev/null 2>&1) || (apt-get update -qq && apt-get install -y -qq --no-install-recommends chromium poppler-utils fonts-liberation >/dev/null)
+if ! command -v pdftoppm >/dev/null 2>&1; then
+  apt-get update -qq && apt-get install -y -qq --no-install-recommends poppler-utils fonts-liberation
+fi
+if ! command -v chromium >/dev/null 2>&1 && ! command -v google-chrome-stable >/dev/null 2>&1; then
+  . /etc/os-release
+  if [ \"\${ID:-}\" = ubuntu ]; then
+    # Ubuntu's chromium-browser apt package is a Snap wrapper that cannot mount squashfs in an unprivileged LXC.
+    curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb
+    apt-get update -qq && apt-get install -y -qq /tmp/chrome.deb
+    rm -f /tmp/chrome.deb
+    if [ -f /etc/apparmor.d/chrome ]; then
+      # Ubuntu 24.04's unconfined chrome profile causes nested AppArmor in LXC to deny AF_INET sockets.
+      mkdir -p /etc/apparmor.d/disable
+      ln -sf /etc/apparmor.d/chrome /etc/apparmor.d/disable/chrome
+      apparmor_parser -R /etc/apparmor.d/chrome 2>/dev/null || true
+    fi
+  else
+    apt-get update -qq && apt-get install -y -qq --no-install-recommends chromium fonts-liberation
+  fi
+fi
 rm -rf /opt/tailnet-artifacts.new && mkdir -p /opt/tailnet-artifacts.new
 curl -fsSL https://github.com/$REPO/archive/refs/tags/$VERSION.tar.gz | tar -xz -C /opt/tailnet-artifacts.new --strip-components=1
 cd /opt/tailnet-artifacts.new && npm ci --omit=dev --no-audit --no-fund --loglevel=error >/dev/null

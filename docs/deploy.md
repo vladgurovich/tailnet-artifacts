@@ -22,10 +22,16 @@ Install **Node.js 22 or newer** system-wide, so `node` is in `/usr/bin` or
 aren't visible to systemd.
 
 **Optional — gallery thumbnails:** install system Chromium (for HTML, site, Markdown
-and text previews) and `poppler-utils` (`pdftoppm`, for PDF previews), e.g. on
-Debian/Ubuntu `apt-get install -y --no-install-recommends chromium poppler-utils fonts-liberation`.
-The server auto-detects both; if neither is installed (or `ARTIFACTS_THUMBNAILS=off`),
-the gallery falls back to kind icons.
+and text previews) and `poppler-utils` (`pdftoppm`, for PDF previews):
+- **Debian:** `apt-get install -y --no-install-recommends chromium poppler-utils fonts-liberation`
+- **Ubuntu 24.04 LXC:** Ubuntu's `chromium-browser` package is a Snap wrapper that
+  won't install inside an unprivileged LXC. Install Google Chrome's `.deb` instead
+  (`curl -fsSL https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb -o /tmp/chrome.deb && apt-get install -y /tmp/chrome.deb poppler-utils fonts-liberation`),
+  and disable the nested AppArmor profile if Chrome gets `ERR_ACCESS_DENIED` on sockets:
+  `ln -sf /etc/apparmor.d/chrome /etc/apparmor.d/disable/chrome && apparmor_parser -R /etc/apparmor.d/chrome`.
+
+The server auto-detects `chromium` / `google-chrome-stable` and `pdftoppm`; if neither
+is installed (or `ARTIFACTS_THUMBNAILS=off`), the gallery falls back to kind icons.
 
 Install Tailscale ([instructions per distribution](https://tailscale.com/download/linux)),
 then join your tailnet:

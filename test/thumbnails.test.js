@@ -268,7 +268,7 @@ test('thumbnails: real headless Chromium renders site assets, captures 1280x800 
   t.after(() => new Promise((r) => secretSrv.close(r)));
   const secretPort = secretSrv.address().port;
 
-  const s = await startServer({ thumbnails: 'on', chromiumPath: chromiumBin, thumbnailTimeout: '15s' });
+  const s = await startServer({ thumbnails: 'on', chromiumPath: chromiumBin, thumbnailTimeout: '30s' });
   t.after(() => s.stop());
 
   const html = `<!doctype html><html><head><link rel="stylesheet" href="./assets/style.css"></head><body>

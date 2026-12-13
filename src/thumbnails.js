@@ -205,7 +205,7 @@ function runProcess(bin, args, { timeoutMs, signal, env, label }) {
       clearTimeout(killWait);
       signal?.removeEventListener('abort', onAbort);
       if (err) reject(err);
-      else resolve();
+      else resolve(stderr);
     };
 
     let killWait = null;
@@ -265,13 +265,18 @@ export async function captureThumbnail({ chromiumPath, store, meta, version, vie
   ];
 
   try {
-    await runProcess(chromiumPath, args, {
+    const stderr = await runProcess(chromiumPath, args, {
       timeoutMs,
       signal,
       label: 'chromium',
       env: childEnv(tmp),
     });
-    return await readValidatedPng(out, 'chromium');
+    try {
+      return await readValidatedPng(out, 'chromium');
+    } catch (e) {
+      const hint = lastErrorLine(stderr);
+      throw hint ? new Error(`${e.message} (chromium stderr: ${hint})`) : e;
+    }
   } finally {
     await iso.close();
     await rm(tmp, { recursive: true, force: true });
@@ -286,15 +291,27 @@ export async function capturePdfThumbnail({ pdftoppmPath, store, meta, version, 
   const tmp = await mkdtemp(join(tmpdir(), 'ta-pdfthumb-'));
   const prefix = join(tmp, 'page');
   try {
-    await runProcess(
+    const stderr = await runProcess(
       pdftoppmPath,
       ['-png', '-f', '1', '-l', '1', '-singlefile', '-scale-to', '1280', file.path, prefix],
       { timeoutMs, signal, label: 'pdftoppm', env: childEnv(tmp) },
     );
-    return await readValidatedPng(`${prefix}.png`, 'pdftoppm');
+    try {
+      return await readValidatedPng(`${prefix}.png`, 'pdftoppm');
+    } catch (e) {
+      const hint = lastErrorLine(stderr);
+      throw hint ? new Error(`${e.message} (pdftoppm stderr: ${hint})`) : e;
+    }
   } finally {
     await rm(tmp, { recursive: true, force: true });
   }
+}
+
+function lastErrorLine(stderr) {
+  if (!stderr) return '';
+  const lines = stderr.split('\n').map((l) => l.trim()).filter(Boolean);
+  const errLine = [...lines].reverse().find((l) => /ERROR:|Page load failed|Permission denied|fatal/i.test(l));
+  return (errLine || lines.at(-1) || '').slice(0, 240);
 }
 
 export class Thumbnailer {
