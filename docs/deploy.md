@@ -8,8 +8,11 @@ Run every command as **root** (or prefix with `sudo`). First do the
 [Before you start](platforms.md#before-you-start) steps in the Tailscale admin console.
 
 **Sizing:** the server uses about 60 MB of RAM at rest, plus up to
-`ARTIFACTS_MAX_PUBLISH_SIZE` (50 MB) per upload in progress, so 512 MB is plenty.
-Disk is the real constraint: size it for `ARTIFACTS_MAX_DATA_SIZE` (8 GB) plus headroom.
+`ARTIFACTS_MAX_PUBLISH_SIZE` (50 MB) per upload in progress. With automatic gallery
+thumbnails enabled (`chromium` + `poppler-utils` installed), allocate **1 GB RAM**
+for headless Chromium bursts; without thumbnails (`ARTIFACTS_THUMBNAILS=off`),
+512 MB is plenty. Disk is the real constraint: size it for
+`ARTIFACTS_MAX_DATA_SIZE` (8 GB) plus headroom.
 
 ## 1. Node.js and Tailscale
 
@@ -17,6 +20,12 @@ Install **Node.js 22 or newer** system-wide, so `node` is in `/usr/bin` or
 `/usr/local/bin`. Use your distribution's packages or the official builds from
 [nodejs.org](https://nodejs.org/en/download); per-user installs such as `nvm`
 aren't visible to systemd.
+
+**Optional — gallery thumbnails:** install system Chromium (for HTML, site, Markdown
+and text previews) and `poppler-utils` (`pdftoppm`, for PDF previews), e.g. on
+Debian/Ubuntu `apt-get install -y --no-install-recommends chromium poppler-utils fonts-liberation`.
+The server auto-detects both; if neither is installed (or `ARTIFACTS_THUMBNAILS=off`),
+the gallery falls back to kind icons.
 
 Install Tailscale ([instructions per distribution](https://tailscale.com/download/linux)),
 then join your tailnet:

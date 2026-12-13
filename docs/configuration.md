@@ -40,6 +40,9 @@ Point to the file with `--config file.json` or `ARTIFACTS_CONFIG=file.json`.
 | `ARTIFACTS_LOG_LEVEL` | — | `info` | `debug` logs every request |
 | `ARTIFACTS_TAILSCALE_BIN` | — | `tailscale` | The CLI used to detect the public URL |
 | `ARTIFACTS_TAILSCALE_WAIT` | — | `60` | Seconds to wait at startup for tailscale to report the address (it may still be starting at boot); `0` checks once |
+| `ARTIFACTS_THUMBNAILS` | `thumbnails` | `auto` | Server-side gallery PNG thumbnails (`auto`, `on`, or `off`) via headless Chromium (HTML/site/Markdown/text) and `pdftoppm` (PDF) |
+| `ARTIFACTS_CHROMIUM_PATH` | `chromiumPath` | detected | Explicit path to the Chromium binary used for gallery thumbnails |
+| `ARTIFACTS_THUMBNAIL_TIMEOUT` | `thumbnailTimeout` | `10s` | Per-thumbnail Chromium capture timeout |
 | `ARTIFACTS_SHIPSTATIC_PKG` | — | `@shipstatic/ship@3.14.1` | ShipStatic CLI package spec used for 72h public sharing |
 
 Durations are a number plus `s`, `m`, `h`, `d` or `w` (`90m`, `12h`, `7d`, `2w`).
@@ -58,7 +61,12 @@ Example config file (keys are camelCase; `ARTIFACTS_*` names are ignored in the 
 
 Each publish is held in memory while it is received, so allow
 `ARTIFACTS_MAX_PUBLISH_SIZE` plus about 1 MB of RAM per concurrent upload on top of
-the ~60 MB the server uses at rest.
+the ~60 MB the server uses at rest. When server-side thumbnails are enabled
+(`ARTIFACTS_THUMBNAILS=auto` with Chromium installed), allow at least **1 GB RAM**
+for headless Chromium bursts; thumbnails are captured one at a time against an
+isolated loopback server with outbound network/DNS/WebRTC blocked, and count toward
+`ARTIFACTS_MAX_DATA_SIZE`. Set `ARTIFACTS_THUMBNAILS=off` on low-memory hosts or if
+you do not want the server to execute untrusted artifact HTML in headless Chromium.
 
 ## Tokens
 

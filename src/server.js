@@ -12,6 +12,7 @@ import { makeUrls } from './urls.js';
 import { decodeBundle, BUNDLE_TYPE } from './wire.js';
 import { parseDuration } from './util.js';
 import { shareToShipStatic } from './shipstatic.js';
+import { Thumbnailer } from './thumbnails.js';
 import * as pages from './render.js';
 
 const STATIC_DIR = join(dirname(fileURLToPath(import.meta.url)), 'static');
@@ -25,6 +26,7 @@ const RE_ART_INFO = new RegExp(`^/a/${ID_SEG}/info$`);
 const RE_ART_LATEST = new RegExp(`^/a/${ID_SEG}/latest/(.*)$`);
 const RE_ART_VER_NO_SLASH = new RegExp(`^/a/${ID_SEG}/v/(\\d{1,6})$`);
 const RE_ART_VER_CONTENT = new RegExp(`^/a/${ID_SEG}/v/(\\d{1,6})/(.*)$`);
+const RE_ART_THUMB = new RegExp(`^/a/${ID_SEG}/thumb/(\\d{1,6})\\.png$`);
 const RE_API_EVENTS = new RegExp(`^/api/artifacts/${ID_SEG}/events$`);
 const RE_API_ARTIFACT = new RegExp(`^/api/artifacts/${ID_SEG}$`);
 const RE_API_VERSIONS = new RegExp(`^/api/artifacts/${ID_SEG}/versions$`);
@@ -51,7 +53,7 @@ const MIME = {
 // cookies, storage or authenticated APIs, and it cannot navigate the top window.
 const SANDBOX = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-modals allow-downloads';
 
-export async function createApp(cfg, { log = defaultLog, now, shipShare = shareToShipStatic } = {}) {
+export async function createApp(cfg, { log = defaultLog, now, shipShare = shareToShipStatic, captureThumbnail, capturePdfThumbnail } = {}) {
   const store = new Store(cfg, { log, now });
   await store.init();
   const tokens = new TokenStore(cfg.tokensFile);
@@ -242,7 +244,11 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         by: v.by,
         publisher: v.publisher,
         createdAt: iso(v.createdAt),
-        links: { view: urls.viewVersion(meta.id, v.n), raw: urls.version(meta.id, v.n) },
+        links: {
+          view: urls.viewVersion(meta.id, v.n),
+          raw: urls.version(meta.id, v.n),
+          ...(store.hasThumb(meta.id, v.n) ? { thumb: urls.thumb(meta.id, v.n) } : {}),
+        },
       })),
     };
   }
@@ -444,6 +450,59 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
     });
   }
 
+  async function serveThumb(req, res, id, n) {
+    const found = store.lookup(id);
+    if (found.state === 'gone') return send(res, 410, '');
+    if (found.state === 'missing' || !store.hasThumb(id, n)) return send(res, 404, '');
+    let fh;
+    try {
+      fh = await open(store.thumbPath(id, n), FS.O_RDONLY | FS.O_NOFOLLOW);
+    } catch {
+      return send(res, 404, '');
+    }
+    try {
+      const st = await fh.stat();
+      const etag = `"thumb-${n}-${st.size.toString(36)}-${Math.floor(st.mtimeMs).toString(36)}"`;
+      const headers = {
+        'Content-Type': 'image/png',
+        'Content-Length': String(st.size),
+        ETag: etag,
+        'Cache-Control': 'private, no-cache',
+        'X-Content-Type-Options': 'nosniff',
+        'Referrer-Policy': 'same-origin',
+      };
+      if (req.headers['if-none-match'] === etag) {
+        await fh.close();
+        res.writeHead(304, headers);
+        return res.end();
+      }
+      res.writeHead(200, headers);
+      if (req.method === 'HEAD' || st.size === 0) {
+        await fh.close();
+        return res.end();
+      }
+      pipeline(fh.createReadStream({ autoClose: true }), res, (err) => {
+        if (err && err.code !== 'ERR_STREAM_PREMATURE_CLOSE') log('warn', 'thumb stream error', { id, version: n, error: err.message });
+      });
+    } catch (e) {
+      await fh.close().catch(() => {});
+      throw e;
+    }
+  }
+
+  const thumbnails = new Thumbnailer({
+    mode: cfg.thumbnails,
+    chromiumPath: cfg.chromiumPath,
+    timeoutMs: cfg.thumbnailTimeoutMs,
+    store,
+    viewerPage,
+    mime: MIME,
+    log,
+    ...(captureThumbnail ? { capture: captureThumbnail } : {}),
+    ...(capturePdfThumbnail ? { capturePdf: capturePdfThumbnail } : {}),
+  });
+  store.on('published', ({ id, version }) => thumbnails.enqueue(id, version));
+
   // ---- router ---------------------------------------------------------------
 
   async function route(req, res) {
@@ -461,6 +520,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
         return sendPage(res, 200, pages.galleryPage({
           items: store.list(), urls, viewer: viewer(req), canManage: canManage(req),
           totalBytes: store.totalBytes(), maxBytes: cfg.maxDataBytes, now: store.now(),
+          hasThumb: (id, n) => store.hasThumb(id, n),
         }));
       }
       if ((m = RE_ART_NO_SLASH.exec(path))) {
@@ -491,6 +551,9 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
       }
       if ((m = RE_ART_VER_CONTENT.exec(path))) {
         return serveContent(req, res, m[1], Number(m[2]), m[3], url.search);
+      }
+      if ((m = RE_ART_THUMB.exec(path))) {
+        return serveThumb(req, res, m[1], Number(m[2]));
       }
       if (path === '/api/artifacts') {
         const urls = urlsFor(req);
@@ -657,8 +720,10 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
     server,
     store,
     tokens,
+    thumbnails,
     async listen() {
       await runGc();
+      thumbnails.backfill();
       gcTimer = setInterval(runGc, cfg.gcIntervalMs);
       gcTimer.unref();
       await new Promise((resolve) => server.listen(cfg.port, cfg.host, resolve));
@@ -666,6 +731,7 @@ export async function createApp(cfg, { log = defaultLog, now, shipShare = shareT
     },
     async close() {
       clearInterval(gcTimer);
+      await thumbnails.close();
       for (const set of subscribers.values()) for (const r of set) r.end();
       await new Promise((resolve) => server.close(resolve));
     },

@@ -1,12 +1,12 @@
 # tailnet-artifacts
 
 Self-hosted, versioned artifact links for AI agents. An agent publishes an HTML
-mockup, a built site, a screenshot or a Markdown note; you get a link you can
-open on any device in your [Tailscale](https://tailscale.com) tailnet. When the
-agent publishes a new version, the open page updates by itself.
+mockup, built site, screenshot, PDF or Markdown note; you get a link you can open
+on any device in your [Tailscale](https://tailscale.com) tailnet. When the agent
+publishes a new version, the open page updates by itself.
 
-Think "Claude Artifacts", but for any agent or tool, on your own hardware, with
-no domain, certificate or login provider to set up.
+Think "Claude Artifacts", for any agent or tool, on your own hardware — no domain,
+certificate or login provider to set up.
 
 ![Gallery and viewer on a phone](docs/images/overview.png)
 
@@ -19,96 +19,62 @@ no domain, certificate or login provider to set up.
 
 </details>
 
-> **Status: early (0.x).** It runs a real homelab day to day, but expect breaking
-> changes before 1.0. Built for one person or a small team and their own agents:
-> everyone on the tailnet can view every artifact (see [Security](#security)).
+> **Status: early (0.x).** Runs a real homelab day to day, but expect breaking
+> changes before 1.0. Everyone on your tailnet can view every artifact (see
+> [Security](#security)).
 
 - **One small Node.js process.** No database. One runtime dependency (`marked`).
-- **Versions.** Every publish is an immutable version. Links to the latest
-  version follow new publishes; links to a specific version never change.
-- **Live reload.** The viewer switches to a new version as soon as it lands.
-- **Expiry.** Artifacts expire 7 days after their last publish by default.
-  Pin the ones you want to keep.
-- **Works with any agent.** Publishing is a CLI call that prints JSON. A free-form
-  `--by` label records which agent or tool published each version.
-- **Isolation without extra domains.** Artifact content runs sandboxed in an opaque
-  origin, so it cannot act on the gallery or with your identity.
+- **Thumbnails (optional).** Automatic 16:10 gallery previews for HTML, sites,
+  Markdown and text (headless Chromium) and PDFs (`pdftoppm`), falling back to
+  icons when absent.
+- **Versions & live reload.** Every publish is immutable; `/a/<id>/` follows new
+  versions and reloads open viewers automatically.
+- **Expiry & sharing.** Artifacts expire after 7 days unless pinned. Owners can
+  also create anonymous 72-hour public links via [ShipStatic](https://shipstatic.com).
+- **Works with any agent.** CLI prints JSON; `artifacts skill install` teaches
+  Claude Code, Codex, Antigravity and Cursor to publish visual work automatically.
+
+## Quick setup
+
+Paste this into Claude Code, Codex, T3 Code, Antigravity or Cursor:
+
+```text
+Set up tailnet-artifacts from https://github.com/vladgurovich/tailnet-artifacts
+```
+
+<details>
+<summary>Manual setup</summary>
+
+**1. Server** — Enable HTTPS certificates in the [Tailscale admin console](https://login.tailscale.com/admin), then follow your platform guide in [docs/platforms.md](docs/platforms.md) (Proxmox LXC script, Synology DSM, Docker Compose, or [systemd](docs/deploy.md)).
+
+**2. Publishing machine** (Node.js 22+, git, Tailscale):
+
+```sh
+npm install -g git+https://github.com/vladgurovich/tailnet-artifacts.git#v0.5.1
+artifacts login https://artifacts.<tailnet>.ts.net   # paste the publish token
+artifacts skill install                              # optional: teach your AI agents
+artifacts doctor                                     # verify server, token, skill, browser
+```
+
+For `artifacts screenshot`, install Playwright's Chromium once with `npx -y playwright@1.65.0 install --with-deps chromium` (or pass `--skip-browser` to `doctor`). See [docs/agents.md](docs/agents.md).
+
+</details>
 
 ## How it works
 
 ![How tailnet-artifacts works](docs/images/how-it-works.png)
 
-| Link | What it shows |
+| Route | Shows |
 | --- | --- |
 | `/` | Gallery, newest first |
-| `/a/<id>/` | Latest version in a viewer with version picker and live reload |
+| `/a/<id>/` | Latest version in the viewer (version picker + live reload) |
 | `/a/<id>/?v=3` | Version 3 in the viewer |
-| `/a/<id>/v/3/` | Version 3 raw, without the toolbar (never changes) |
-| `/a/<id>/latest/` | The latest version raw (redirects to `/v/<n>/`) |
+| `/a/<id>/v/3/` | Version 3 raw, without the toolbar |
+| `/a/<id>/latest/` | Latest version raw (redirects to `/v/<n>/`) |
+| `/a/<id>/thumb/<n>.png` | Generated PNG gallery thumbnail (when enabled) |
 | `/a/<id>/info` | Version history with notes, sources and sizes |
 
-IDs are a slug of the name plus a 10-character random suffix (about 51 bits),
-e.g. `checkout-redesign-k3f9x2m8q1`.
-
-## Set up with your AI agent
-
-Paste a prompt into Claude Code, Codex, T3 Code, Antigravity or Cursor:
-
-**Dev machine (CLI + skill):**
-```text
-Read https://github.com/vladgurovich/tailnet-artifacts, install the `artifacts` CLI and agent skill
-for this harness, run `artifacts doctor --skip-browser`, and ask me for my server URL and token to log in.
-```
-
-**Server (homelab / Docker / Proxmox):**
-```text
-Read https://github.com/vladgurovich/tailnet-artifacts and docs/platforms.md, deploy the server
-behind `tailscale serve`, ask me for ARTIFACTS_OWNERS (and a Tailscale auth key if needed), then create a publish token.
-```
-
-## Set up the server
-
-**Before you start**, in the [Tailscale admin console](https://login.tailscale.com/admin):
-enable **HTTPS certificates** (DNS page), note your **tailnet DNS name**
-(`something.ts.net`, also on the DNS page), and for Docker create an **auth key**
-(Settings → Keys). [docs/platforms.md](docs/platforms.md#before-you-start) explains each.
-
-Then follow the recipe for your machine:
-
-| Platform | Recipe |
-| --- | --- |
-| Proxmox VE | [one-command LXC script](docs/platforms.md#proxmox-ve-lxc) |
-| Synology DSM | [Container Manager](docs/platforms.md#synology-dsm-container-manager) |
-| Any Docker host (Linux server, Raspberry Pi, Unraid, TrueNAS) | [Docker Compose with a Tailscale sidecar](docs/platforms.md#any-docker-host) |
-| Linux with systemd | [docs/deploy.md](docs/deploy.md) |
-
-Each recipe ends with a **publish token** for the next step.
-
-## Set up a publishing machine
-
-On each machine where agents run, you need **Node.js 22+**, **git** and
-**Tailscale** signed in to the same tailnet. Then:
-
-```sh
-npm install -g git+https://github.com/vladgurovich/tailnet-artifacts.git#v0.5.1
-artifacts login https://artifacts.<tailnet>.ts.net   # paste the token; it is checked and saved
-artifacts skill install                              # teaches your agents to publish (see below)
-artifacts doctor                                     # checks server, token, versions, skill, browser
-```
-
-`login` saves the address and token in `~/.config/tailnet-artifacts/`, readable only
-by you. In CI, set `ARTIFACTS_URL` and `ARTIFACTS_TOKEN` instead, or pipe the token
-into `artifacts login <url> --token-stdin`. The first `doctor` run downloads
-Playwright to check the screenshot browser; add `--skip-browser` to skip that.
-
-For `artifacts screenshot`, install Chromium once with the command `doctor` prints
-(on Linux, `npx -y playwright@1.65.0 install --with-deps chromium`).
-
-**Agents:** `artifacts skill install` installs an [Agent Skill](https://agentskills.io)
-that teaches Claude Code, Codex and other skill-aware agents to publish visual work
-and reply with the link. See [docs/agents.md](docs/agents.md).
-
-## Publish
+## Publish & share
 
 ```sh
 artifacts publish ./mockup.html --name "Login redesign" --by codex
@@ -116,124 +82,32 @@ artifacts publish ./dist --to login-redesign-k3f9x2m8q1 --note "tighter spacing"
 artifacts publish ./screenshot.png --name "Checkout bug" --ttl 30d
 artifacts publish ./notes.md --keep
 artifacts screenshot http://localhost:5173 --mobile --name "Home (mobile)"
+artifacts share login-redesign-k3f9x2m8q1            # optional 72h public link (ShipStatic)
 ```
 
-`publish` prints JSON. `warnings` lists problems that don't stop the publish, such
-as root-absolute asset paths in a built app (they're also printed to stderr):
-
-```json
-{
-  "id": "login-redesign-k3f9x2m8q1",
-  "name": "Login redesign",
-  "version": 2,
-  "kind": "html",
-  "expiresAt": "2026-11-19T18:00:00.000Z",
-  "links": {
-    "latest": "https://artifacts.example.ts.net/a/login-redesign-k3f9x2m8q1/",
-    "version": "https://artifacts.example.ts.net/a/login-redesign-k3f9x2m8q1/?v=2",
-    "raw": "https://artifacts.example.ts.net/a/login-redesign-k3f9x2m8q1/v/2/",
-    "info": "https://artifacts.example.ts.net/a/login-redesign-k3f9x2m8q1/info"
-  },
-  "warnings": []
-}
-```
-
-| Option | Meaning |
-| --- | --- |
-| `--name "Title"` | Title shown in the gallery (new artifacts, or rename on `--to`) |
-| `--to <id>` | Publish a new version of an existing artifact |
-| `--note "text"` | What changed, shown in the version history |
-| `--by <label>` | Free-form source: `codex`, `claude`, `ci/github-actions`, a person… Defaults to `ARTIFACTS_BY` |
-| `--ttl 30d` / `--keep` | Expire this long after the last publish (`m`, `h`, `d`, `w`) / never expire |
-| `--entry page.html` | Entry page for a directory that has several `.html` files and no `index.html` |
-| `--expected-version N` | Reject the publish if someone else published after version N |
-| `--url-only` | Print only the latest link |
-| `--include-hidden` | Also publish dotfiles (`.env`, `.npmrc`, …) and `node_modules`, which are skipped by default |
-
-`screenshot <url>` takes a full-page screenshot with Playwright and publishes it.
-Options: `--mobile` (390×844), `--viewport 1440,900`, `--no-full-page`,
-`--wait 1000` (milliseconds), plus any publish option. It uses the Playwright
-version this package is tested with; `ARTIFACTS_PLAYWRIGHT` overrides it.
-
-**What can be published:** a single HTML file; a directory (entry `index.html`, or
-its only `.html` file); an image (PNG, JPG, GIF, WebP, AVIF, SVG); a PDF; a
-Markdown file (rendered); a text file such as `.log`, `.json`, `.csv` or source
-code (shown inline); or any other single file (offered as a download). Size and
-file-count limits are checked before anything is read.
-
-**Built apps (Vite, CRA, Next, …)** must use relative asset paths, because an
-artifact lives under `/a/<id>/v/<n>/`, not at the site root: `vite build --base ./`,
-`"homepage": "."` for CRA, or `output: 'export'` with `assetPrefix: './'` for Next.
-
-**Sandbox limits.** Artifacts run in an opaque origin, so `localStorage`,
-`sessionStorage`, IndexedDB and cookies throw `SecurityError`. Apps that need them
-must catch the error or keep state in memory.
-
-**Errors.** On failure the CLI prints `{"error": "...", "message": "..."}` to stderr
-and exits with: `2` usage (including a missing local file), `3` auth or permission,
-`4` version conflict, `5` artifact not found or expired on the server, `6` too large
-or storage full, `7` network, `1` anything else. `doctor` exits `1` if any check
-fails. Every command accepts `--help`.
-
-## Manage artifacts
-
-Everyone can **Share** an artifact from its gallery card or the viewer toolbar:
-non-owners get one-tap sharing (system share sheet or copy) for the tailnet link;
-owners (Tailscale logins in `ARTIFACTS_OWNERS`) get a unified **Share** dialog with
-both the direct tailnet link and a 72-hour public ShipStatic link, plus **Pin**,
-**+7 days** and **Delete** buttons. Tokens can do the same within their scope
-through the [HTTP API](docs/configuration.md#http-api).
-
-### Sharing outside your tailnet (ShipStatic)
-
-Owners can publish a single version anonymously to [ShipStatic](https://shipstatic.com)
-from the **Share** dialog or via `artifacts share <id> [--version N] [--force] [--url-only]`.
-Files are staged under a 192-bit random path (`/s/<token>/`) with a blank `Not found`
-root, no password prompt, and **automatic 72-hour expiry** (cannot be revoked early;
-never share secrets — see [docs/security.md](docs/security.md)). Your server stays
-tailnet-only with no Funnel or inbound tunnels.
-
-## Configuration
-
-Server settings (data directory, owners, TTLs, size limits), tokens and scopes,
-expiry rules, client settings and the HTTP API are in
-[docs/configuration.md](docs/configuration.md).
+Accepts HTML files, built site directories (use relative asset paths, e.g. `vite build --base ./`), images, PDFs, Markdown, text/code, or any downloadable file. Run `artifacts <command> --help` for all flags, or see [docs/configuration.md](docs/configuration.md) for server settings, tokens, expiry rules, and the HTTP API.
 
 ## Security
 
-The full model is in [docs/security.md](docs/security.md). In short:
+Full model in [docs/security.md](docs/security.md). In short:
 
-- Anyone who can reach the machine on your tailnet can **view** every artifact.
-  Restrict the machine with tailnet access rules, and never enable Funnel on it.
-- Publishing needs a token. `publish` tokens (the default) can only change their
-  own artifacts; `admin` tokens can change any.
-- Artifact content is sandboxed: its scripts cannot touch the gallery, your
-  identity or your cookies. Artifacts can read each other if they know the URL.
-- Built for trusted publishers (your own agents), not for strangers' uploads.
+- Tailnet-only behind `tailscale serve` (never enable Funnel). Restrict access with tailnet ACLs/grants.
+- Scoped tokens (`publish` tokens only modify their own artifacts; `admin` tokens manage all).
+- Artifact content runs in a sandboxed opaque origin (`localStorage`/cookies are blocked).
+- Optional ShipStatic public shares expire after 72h and cannot be revoked early — never share secrets.
 
 ## Development
 
 ```sh
 npm install
 npm test                          # unit, HTTP and CLI tests (node:test)
-npx playwright install chromium   # once, for the browser tests
-npm run test:browser              # gallery, viewer and screenshot tests in headless Chromium
-npm run coverage                  # both suites with a coverage report
+npx playwright install chromium   # once, for browser tests
+npm run test:browser              # gallery, viewer and screenshot tests
 npm start                         # serve with ./data
 ```
 
-Playwright is a dev dependency only; production installs (`npm ci --omit=dev`) and
-the CLI (`npm install -g`) don't download it.
-
-The code is small on purpose: `src/store.js` (storage, versions, expiry),
-`src/server.js` (HTTP), `src/render.js` (pages), `src/cli/` (publishing, login,
-doctor), `src/identity.js` and `src/urls.js` (extension points).
-`test/review.test.js` holds regression tests for the v0.2.0 security review.
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+Playwright is a dev dependency only. Code map: `src/store.js`, `src/server.js`, `src/render.js`, `src/thumbnails.js`, `src/shipstatic.js`, `src/cli/`, `src/identity.js`, `src/urls.js`. See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-[MIT](LICENSE). Security reports: [SECURITY.md](SECURITY.md).
-
-Not affiliated with or endorsed by Tailscale Inc. "Tailscale" and "tailnet" refer
-to their product; this project just runs on it.
+[MIT](LICENSE). Security reports: [SECURITY.md](SECURITY.md). Not affiliated with or endorsed by Tailscale Inc.

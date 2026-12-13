@@ -10,7 +10,7 @@ export async function tempDir() {
 }
 
 export function testConfig(dataDir, overrides = {}) {
-  return normalize({ ...DEFAULTS, dataDir, port: 0, owners: ['owner@example.com'], ...overrides });
+  return normalize({ ...DEFAULTS, dataDir, port: 0, owners: ['owner@example.com'], thumbnails: 'off', ...overrides });
 }
 
 export class Clock {
@@ -20,11 +20,11 @@ export class Clock {
 }
 
 /** Start a real server on an ephemeral port. */
-export async function startServer(overrides = {}) {
+export async function startServer(overrides = {}, appOpts = {}) {
   const tmp = await tempDir();
   const clock = new Clock(Date.now());
   const cfg = testConfig(tmp.dir, overrides);
-  const app = await createApp(cfg, { log: () => {}, now: clock.now });
+  const app = await createApp(cfg, { log: () => {}, now: clock.now, ...appOpts });
   const token = app.tokens.create('test-publisher');
   const addr = await app.listen();
   const base = `http://127.0.0.1:${addr.port}`;

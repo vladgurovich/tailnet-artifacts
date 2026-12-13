@@ -33,8 +33,9 @@ All of these are in the [Tailscale admin console](https://login.tailscale.com/ad
 ## Proxmox VE (LXC)
 
 A script you run on the Proxmox host (amd64) creates an unprivileged Debian 12
-container, installs Node.js, tailnet-artifacts (as a hardened systemd service) and
-Tailscale, runs `tailscale serve`, and prints your first publish token.
+container, installs Node.js, Chromium + `poppler-utils` (for automatic gallery
+thumbnails), tailnet-artifacts (as a hardened systemd service) and Tailscale, runs
+`tailscale serve`, and prints your first publish token.
 
 ```sh
 # on the Proxmox host, as root
@@ -46,7 +47,7 @@ bash create-lxc.sh --owners you@example.com
 It prints a Tailscale login link: open it and approve the machine. To skip that
 step, put an auth key in a file and add `--ts-authkey-file /root/ts-key`.
 
-Defaults: next free container ID, hostname `artifacts`, 1 core, 512 MB RAM, 12 GB on
+Defaults: next free container ID, hostname `artifacts`, 1 core, 1024 MB RAM, 12 GB on
 `local-lvm`, bridge `vmbr0`, starts on boot. See `bash create-lxc.sh --help`.
 
 **Upgrading** to a newer release (tags are on the
@@ -56,8 +57,11 @@ Defaults: next free container ID, hostname `artifacts`, 1 core, 512 MB RAM, 12 G
 bash create-lxc.sh --upgrade <ctid> --version vX.Y.Z
 ```
 
-It keeps your data and settings, health-checks the new version, and rolls back to
-the previous one if the check fails.
+It keeps your data and settings, installs Chromium and `poppler-utils` if missing,
+health-checks the new version, and rolls back to the previous one if the check fails.
+If an older container has less than 1024 MB RAM, the script warns you so you can
+bump memory (`pct set <ctid> --memory 1024`) or disable thumbnails
+(`ARTIFACTS_THUMBNAILS=off`).
 
 **Next:** [set up a publishing machine](../README.md#set-up-a-publishing-machine) with the printed token.
 

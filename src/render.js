@@ -142,14 +142,19 @@ function cardActions(meta, canManage, shareUrl, now) {
 </div>`;
 }
 
-export function galleryPage({ items, urls, viewer, canManage, totalBytes, maxBytes, now }) {
+export function galleryPage({ items, urls, viewer, canManage, totalBytes, maxBytes, now, hasThumb }) {
   const cards = items.map((m) => {
     const v = m.versions[m.versions.length - 1];
-    const thumb = v.kind === 'image'
-      ? `<img loading="lazy" alt="" src="${h(urls.file(m.id, v.n, v.entry))}">`
-      : `<span class="icon" aria-hidden="true">${KIND_ICON[v.kind] ?? '▢'}</span>`;
+    const icon = KIND_ICON[v.kind] ?? '▢';
+    const isImage = v.kind === 'image';
+    const thumbSrc = isImage
+      ? urls.file(m.id, v.n, v.entry)
+      : (hasThumb?.(m.id, v.n) ? urls.thumb(m.id, v.n) : null);
+    const thumb = thumbSrc
+      ? `<img loading="lazy" alt="" src="${h(thumbSrc)}"${isImage ? '' : ' class="page-thumb"'} data-fallback-icon="${icon}">`
+      : `<span class="icon" aria-hidden="true">${icon}</span>`;
     return `<li class="card">
-  <a class="thumb" href="${h(urls.artifact(m.id))}">${thumb}</a>
+  <a class="thumb" href="${h(urls.artifact(m.id))}" aria-label="${h(m.name)}">${thumb}</a>
   <div class="meta">
     <a class="title" href="${h(urls.artifact(m.id))}">${h(m.name)}</a>
     <div class="sub"><span class="kind">${KIND_LABEL[v.kind] ?? v.kind}</span> · <a href="${h(urls.info(m.id))}">v${m.current}</a> · ${time(m.updatedAt)}${sourceLine(v) ? ` · ${sourceLine(v)}` : ''}</div>

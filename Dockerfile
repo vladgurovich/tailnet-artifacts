@@ -6,6 +6,7 @@ LABEL org.opencontainers.image.source="https://github.com/vladgurovich/tailnet-a
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app
+RUN apk add --no-cache chromium poppler-utils nss freetype harfbuzz ca-certificates ttf-freefont
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund && npm cache clean --force
 COPY bin ./bin

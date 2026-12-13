@@ -7,10 +7,13 @@
 //   .staging/<rand>/                in-progress publishes
 //   .trash/<rand>/                  in-progress deletions
 import { EventEmitter } from 'node:events';
-import { mkdir, readdir, readFile, rename, rm, writeFile, lstat } from 'node:fs/promises';
+import { constants as FS } from 'node:fs';
+import { mkdir, open, readdir, readFile, rename, rm, writeFile, lstat } from 'node:fs/promises';
 import { join, dirname, extname, sep } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { slugify, randomSuffix, safeRelPath, cleanLabel, ID_RE } from './util.js';
+
+const PNG_MAGIC = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 
 export class HttpError extends Error {
   constructor(status, code, message, extra = {}) {
@@ -83,6 +86,7 @@ export class Store extends EventEmitter {
     };
     this.metas = new Map();
     this.tombstones = new Map();
+    this.thumbs = new Map(); // `${id}/${n}` -> byte size
     this.locks = new Map();
     this.pendingIds = new Set();
     this.reservedBytes = 0;
@@ -107,6 +111,18 @@ export class Store extends EventEmitter {
       const known = new Set(meta.versions.map((v) => String(v.n)));
       for (const n of await readdir(join(dir, 'v')).catch(() => [])) {
         if (!known.has(n)) await this.#trash(join(dir, 'v', n));
+      }
+      const thumbsDir = join(dir, 'thumbs');
+      for (const f of await readdir(thumbsDir).catch(() => [])) {
+        const full = join(thumbsDir, f);
+        const m = /^v(\d+)\.png$/.exec(f);
+        if (!m || !known.has(m[1])) {
+          await rm(full, { force: true }).catch(() => {});
+          continue;
+        }
+        const size = await readValidPngSize(full);
+        if (size > 0) this.thumbs.set(`${meta.id}/${m[1]}`, size);
+        else await rm(full, { force: true }).catch(() => {});
       }
       this.metas.set(meta.id, meta);
     }
@@ -146,11 +162,46 @@ export class Store extends EventEmitter {
   totalBytes() {
     let n = 0;
     for (const m of this.metas.values()) for (const v of m.versions) n += v.size;
+    for (const size of this.thumbs.values()) n += size;
     return n;
   }
 
   versionDir(id, n) {
     return join(this.dirs.artifacts, id, 'v', String(n));
+  }
+
+  thumbPath(id, n) {
+    return join(this.dirs.artifacts, id, 'thumbs', `v${n}.png`);
+  }
+
+  hasThumb(id, n) {
+    return this.thumbs.has(`${id}/${n}`);
+  }
+
+  async saveThumb(id, n, data) {
+    return this.#withLock(id, async () => {
+      const found = this.lookup(id);
+      if (found.state !== 'live') return false;
+      if (!found.meta.versions.some((v) => v.n === n)) return false;
+      const key = `${id}/${n}`;
+      const prevSize = this.thumbs.get(key) ?? 0;
+      if (this.totalBytes() - prevSize + this.reservedBytes + data.length > this.cfg.maxDataBytes) {
+        this.log('warn', 'skipping thumbnail: storage quota reached', { id, version: n, bytes: data.length });
+        return false;
+      }
+      const dest = this.thumbPath(id, n);
+      await mkdir(dirname(dest), { recursive: true });
+      const tmp = `${dest}.${randomBytes(4).toString('hex')}.tmp`;
+      try {
+        await writeFile(tmp, data);
+        await rename(tmp, dest);
+      } catch (e) {
+        await rm(tmp, { force: true }).catch(() => {});
+        throw e;
+      }
+      this.thumbs.set(key, data.length);
+      return true;
+    });
   }
 
   /**
@@ -439,6 +490,7 @@ export class Store extends EventEmitter {
     await writeFile(join(this.dirs.tombstones, `${meta.id}.json`), JSON.stringify(t));
     this.tombstones.set(meta.id, t);
     this.metas.delete(meta.id);
+    for (const v of meta.versions) this.thumbs.delete(`${meta.id}/${v.n}`);
     await this.#trash(join(this.dirs.artifacts, meta.id));
     const size = meta.versions.reduce((s, v) => s + v.size, 0);
     this.log('info', reason === 'expired' ? 'expired' : 'deleted', { id: meta.id, name: meta.name, size, versions: meta.versions.length });
@@ -469,5 +521,21 @@ export class Store extends EventEmitter {
       release();
       if (this.locks.get(id) === chain) this.locks.delete(id);
     }
+  }
+}
+
+async function readValidPngSize(path) {
+  let fh;
+  try {
+    const st = await lstat(path);
+    if (!st.isFile() || st.size < 24) return 0;
+    fh = await open(path, FS.O_RDONLY | FS.O_NOFOLLOW);
+    const head = Buffer.alloc(PNG_MAGIC.length);
+    const { bytesRead } = await fh.read(head, 0, head.length, 0);
+    return bytesRead === PNG_MAGIC.length && head.equals(PNG_MAGIC) ? st.size : 0;
+  } catch {
+    return 0;
+  } finally {
+    await fh?.close().catch(() => {});
   }
 }

@@ -51,15 +51,17 @@ button:disabled { opacity: .5; cursor: default; }
 .back { font-size: 20px; line-height: 1; padding: 4px 6px; color: var(--fg); }
 main { padding: 0 16px 24px; }
 
-.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); }
-.card { display: flex; gap: 12px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px; min-width: 0; }
-.thumb { flex: none; width: 76px; height: 76px; border-radius: 6px; background: var(--bg); display: grid; place-items: center; overflow: hidden; }
-.thumb img { width: 100%; height: 100%; object-fit: cover; }
-.thumb .icon { font-size: 30px; color: var(--muted); }
-.meta { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 3px; }
+.grid { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr)); }
+.card { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; min-width: 0; }
+.thumb { flex: none; width: 100%; aspect-ratio: 16 / 10; background: var(--bg); border-bottom: 1px solid var(--line); display: grid; place-items: center; overflow: hidden; text-decoration: none; }
+.thumb:hover { text-decoration: none; }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb img.page-thumb { object-position: top center; }
+.thumb .icon { font-size: 40px; color: var(--muted); }
+.meta { padding: 10px 12px 12px; min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 4px; }
 .title { font-weight: 600; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sub { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
-.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: auto; padding-top: 6px; }
 .actions { display: flex; gap: 6px; flex-wrap: wrap; }
 .badge { font-size: 12px; color: var(--muted); border: 1px solid var(--line); border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 .badge.soon { color: var(--warn); border-color: var(--warn); }

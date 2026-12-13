@@ -14,7 +14,7 @@ CTID=""
 HOSTNAME_="artifacts"
 STORAGE="local-lvm"
 DISK_GB=12
-MEMORY_MB=512
+MEMORY_MB=1024
 CORES=1
 BRIDGE="vmbr0"
 OWNERS=""
@@ -35,7 +35,7 @@ Usage: bash create-lxc.sh [options]
   --hostname NAME          Container and tailnet machine name (default: artifacts)
   --storage NAME           Storage for the root disk (default: local-lvm)
   --disk GB                Root disk size (default: 12)
-  --memory MB              Memory (default: 512)
+  --memory MB              Memory (default: 1024)
   --cores N                CPU cores (default: 1)
   --bridge NAME            Network bridge (default: vmbr0)
   --version TAG            Release to install (default: ${VERSION})
@@ -85,7 +85,13 @@ if [ -n "$UPGRADE_CTID" ]; then
     || die "container $CTID does not look like a tailnet-artifacts install from this script"
   FROM="$(in_ct 'cat /opt/tailnet-artifacts/VERSION 2>/dev/null || echo unknown')"
   say "Upgrading container $CTID from $FROM to $VERSION"
+  CUR_MEM="$(pct config "$CTID" | awk '/^memory:/ {print $2}')"
+  if [ -n "$CUR_MEM" ] && [ "$CUR_MEM" -lt 1024 ] 2>/dev/null; then
+    say "Warning: container $CTID has ${CUR_MEM}MB RAM; 1024MB is recommended for Chromium thumbnails."
+    echo "Increase it with: pct set $CTID --memory 1024  (or set ARTIFACTS_THUMBNAILS=off in /etc/tailnet-artifacts.env)"
+  fi
   in_ct "set -e
+(command -v chromium >/dev/null 2>&1 && command -v pdftoppm >/dev/null 2>&1) || (apt-get update -qq && apt-get install -y -qq --no-install-recommends chromium poppler-utils fonts-liberation >/dev/null)
 rm -rf /opt/tailnet-artifacts.new && mkdir -p /opt/tailnet-artifacts.new
 curl -fsSL https://github.com/$REPO/archive/refs/tags/$VERSION.tar.gz | tar -xz -C /opt/tailnet-artifacts.new --strip-components=1
 cd /opt/tailnet-artifacts.new && npm ci --omit=dev --no-audit --no-fund --loglevel=error >/dev/null
@@ -135,9 +141,9 @@ say "Waiting for the network"
 for _ in $(seq 1 30); do in_ct 'getent hosts deb.debian.org >/dev/null' && break; sleep 2; done
 in_ct 'getent hosts deb.debian.org >/dev/null' || die "container has no network/DNS"
 
-say "Installing Node.js $NODE_MAJOR"
+say "Installing Node.js $NODE_MAJOR and Chromium"
 in_ct "set -e
-apt-get update -qq && apt-get install -y -qq curl ca-certificates xz-utils >/dev/null
+apt-get update -qq && apt-get install -y -qq --no-install-recommends curl ca-certificates xz-utils chromium poppler-utils fonts-liberation >/dev/null
 v=\$(curl -fsSL https://nodejs.org/dist/index.json | grep -o '\"version\":\"v$NODE_MAJOR\\.[0-9.]*\"' | head -1 | cut -d'\"' -f4)
 curl -fsSL https://nodejs.org/dist/\$v/node-\$v-linux-x64.tar.xz | tar -xJ -C /opt
 chown -R root:root /opt/node-\$v-linux-x64

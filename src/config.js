@@ -28,6 +28,12 @@ export const DEFAULTS = Object.freeze({
   tokensFile: '',
   // Extra Host names accepted besides loopback and the publicUrl/contentOrigin hosts.
   allowedHosts: [],
+  // Server-side PNG thumbnails via system headless Chromium: "auto" | "on" | "off".
+  thumbnails: 'auto',
+  // Explicit Chromium binary path (empty = auto-detect from PATH / common locations).
+  chromiumPath: '',
+  // Per-thumbnail capture timeout.
+  thumbnailTimeout: '10s',
 });
 
 const ENV = {
@@ -47,6 +53,9 @@ const ENV = {
   ARTIFACTS_OWNERS: 'owners',
   ARTIFACTS_TOKENS_FILE: 'tokensFile',
   ARTIFACTS_ALLOWED_HOSTS: 'allowedHosts',
+  ARTIFACTS_THUMBNAILS: 'thumbnails',
+  ARTIFACTS_CHROMIUM_PATH: 'chromiumPath',
+  ARTIFACTS_THUMBNAIL_TIMEOUT: 'thumbnailTimeout',
 };
 
 export function loadConfig({ file, env = process.env, overrides = {} } = {}) {
@@ -82,6 +91,9 @@ export function normalize(raw) {
     owners: list(raw.owners),
     tokensFile: raw.tokensFile ? resolve(raw.tokensFile) : resolve(dataDir, 'tokens'),
     allowedHosts: new Set(list(raw.allowedHosts)),
+    thumbnails: String(raw.thumbnails ?? 'auto').trim().toLowerCase(),
+    chromiumPath: String(raw.chromiumPath ?? '').trim(),
+    thumbnailTimeoutMs: parseDuration(raw.thumbnailTimeout ?? '10s'),
   };
   for (const u of [cfg.publicUrl, cfg.contentOrigin]) {
     if (!u) continue;
@@ -91,6 +103,7 @@ export function normalize(raw) {
   }
   if (!Number.isInteger(cfg.port) || cfg.port < 0 || cfg.port > 65535) throw new Error(`invalid port: ${raw.port}`);
   if (!['tailscale', 'none'].includes(cfg.identity)) throw new Error(`unknown identity adapter: ${cfg.identity}`);
+  if (!['auto', 'on', 'off'].includes(cfg.thumbnails)) throw new Error(`invalid thumbnails mode: ${raw.thumbnails} (expected auto, on, or off)`);
   return cfg;
 }
 

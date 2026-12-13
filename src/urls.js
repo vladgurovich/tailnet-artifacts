@@ -14,6 +14,7 @@ export function makeUrls(cfg) {
       artifact: (id) => `${app}/a/${enc(id)}/`,
       info: (id) => `${app}/a/${enc(id)}/info`,
       viewVersion: (id, n) => `${app}/a/${enc(id)}/?v=${n}`,
+      thumb: (id, n) => `${app}/a/${enc(id)}/thumb/${n}.png`,
       // Raw content (untrusted). Always sandboxed.
       version: (id, n) => `${content}/a/${enc(id)}/v/${n}/`,
       file: (id, n, path) => `${content}/a/${enc(id)}/v/${n}/${path.split('/').map(enc).join('/')}`,

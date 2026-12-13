@@ -55,6 +55,18 @@ Read this before exposing it to anyone else. To report a vulnerability, see
   open in a browser on your tailnet, shares that `null` origin. Such a page can
   fetch any artifact URL it can guess. IDs carry ~51 random bits, so guessing is
   impractical, but treat artifacts as shared with your tailnet, not as secrets.
+- **Server-side thumbnail generation (optional).** When `ARTIFACTS_THUMBNAILS` is
+  `auto` (default) or `on` and system Chromium is installed, the server renders
+  HTML, site, Markdown and text artifacts one at a time in headless Chromium
+  against an ephemeral loopback server that exposes only that version (no `/api/*`,
+  no tokens, no other artifacts). Chromium runs with an allowlisted environment and
+  blocks outbound network, DNS, WebRTC UDP, and other loopback ports
+  (`--proxy-server`, `--proxy-bypass-list=<-loopback>;127.0.0.1:<port>`,
+  `--host-resolver-rules`, `--force-webrtc-ip-handling-policy=disable_non_proxied_udp`).
+  PDFs are rendered with `pdftoppm` to a bounded PNG (max 1280px, 5 MB cap). All
+  thumbnails count toward `ARTIFACTS_MAX_DATA_SIZE`. Set `ARTIFACTS_THUMBNAILS=off`
+  if you do not want the server to execute untrusted artifact HTML in headless
+  Chromium.
 - **Designed for trusted publishers.** The sandbox contains mistakes and
   misbehaving pages from your own agents. It is not a hardened multi-tenant host for
   strangers' uploads; that needs a separate origin per artifact, which isn't

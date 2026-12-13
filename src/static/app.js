@@ -19,6 +19,17 @@
   refreshTimes();
   setInterval(refreshTimes, 60e3);
 
+  // Replace broken gallery thumbnails with the artifact's fallback icon.
+  document.addEventListener('error', (e) => {
+    const img = e.target;
+    if (!(img instanceof HTMLImageElement) || !img.dataset.fallbackIcon) return;
+    const span = document.createElement('span');
+    span.className = 'icon';
+    span.setAttribute('aria-hidden', 'true');
+    span.textContent = img.dataset.fallbackIcon;
+    img.replaceWith(span);
+  }, true);
+
   async function act(id, action) {
     const opts = { method: 'POST', headers: { 'X-Artifacts-Csrf': '1', 'Content-Type': 'application/json' } };
     let url = `/api/artifacts/${encodeURIComponent(id)}`;

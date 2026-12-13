@@ -13,14 +13,18 @@ import { publish } from '../src/cli/client.js';
 const OUT = new URL('../docs/images/', import.meta.url).pathname;
 const OWNER = { 'tailscale-user-login': 'alex@example.com', 'tailscale-user-name': 'Alex' };
 
+const chromiumBin = process.env.ARTIFACTS_CHROMIUM_PATH || chromium.executablePath();
 const dir = await mkdtemp(join(tmpdir(), 'ta-screens-'));
-const app = await createApp(normalize({ ...DEFAULTS, dataDir: dir, port: 0, owners: ['alex@example.com'] }), { log: () => {} });
+const app = await createApp(
+  normalize({ ...DEFAULTS, dataDir: dir, port: 0, owners: ['alex@example.com'], thumbnails: 'on', chromiumPath: chromiumBin }),
+  { log: () => {} },
+);
 const token = app.tokens.create('dev-box');
 const { port } = await app.listen();
 const base = `http://127.0.0.1:${port}`;
 const pub = (files, options) => publish({ url: base, token, files, options });
 const f = (path, s) => ({ path, data: Buffer.from(s) });
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: chromiumBin });
 
 const checkout = (cta, note) => f('index.html', `<!doctype html><html><head><meta name=viewport content="width=device-width,initial-scale=1">
 <style>body{margin:0;font:16px/1.5 system-ui;background:#f5f3ff;color:#1e1b4b}main{padding:28px 22px;max-width:440px;margin:0 auto}
@@ -43,6 +47,7 @@ await pub([f('migrate-dry-run.log', 'checking 14 tables...\nusers: ok\norders: 2
 await pub([checkout('Start free trial', 'Simple plans for teams.')], { name: 'Pricing page', by: 'claude', keep: true });
 const c = await pub([checkout('Pay $129.00', 'Two-step flow')], { name: 'Checkout redesign', by: 'codex', note: 'first cut' });
 await pub([checkout('Pay $129.00', 'Single page, saved cards')], { to: c.id, by: 'claude', note: 'single page variant' });
+await app.thumbnails.waitIdle();
 
 async function capture({ width, height, scale }) {
   const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, colorScheme: 'light', extraHTTPHeaders: OWNER });
@@ -65,9 +70,10 @@ await phone.viewer.locator('#toast', { hasText: 'Updated to v3' }).waitFor();
 await phone.viewer.frameLocator('#frame').locator('button', { hasText: 'Pay now' }).waitFor();
 const phoneViewerPng = await phone.viewer.screenshot();
 await phone.ctx.close();
+await app.thumbnails.waitIdle();
 
 // Desktop: refresh the gallery (v3 now), and the viewer.
-const desk = await capture({ width: 1280, height: 600, scale: 2 });
+const desk = await capture({ width: 1280, height: 680, scale: 2 });
 const deskViewerPng = await desk.viewer.screenshot();
 await desk.ctx.close();
 
