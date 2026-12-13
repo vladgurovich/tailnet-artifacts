@@ -1,10 +1,11 @@
 # Changelog
 
 ## Unreleased
+- **Server-side gallery thumbnails (optional):** automatic 16:10 gallery previews for HTML, sites, Markdown and text (via system headless Chromium) and PDFs (via `pdftoppm` from `poppler-utils`), served at `/a/<id>/thumb/<n>.png`, counted toward `ARTIFACTS_MAX_DATA_SIZE`, backfilled on startup, and falling back cleanly to icons when absent (`ARTIFACTS_THUMBNAILS=auto|on|off`). Updated Docker image and Proxmox LXC script (1 GB RAM default + upgrade warning).
 - **72-hour public sharing via ShipStatic:** owners get a unified **Share** dialog (direct tailnet link + 72h anonymous ShipStatic link with one-click copy and expiry info), plus `artifacts share <id>` and `POST /api/artifacts/<id>/share`.
 - **Multi-harness skill install:** `artifacts skill install` adds `antigravity`, `gemini`, and `cursor` targets (auto-detected when their config dir exists, or selectable via `--target`).
-- **Reliability:** atomic token file writes, CLI publish timeout, O(n) path-conflict validation, `.env.example` text detection, and precompiled server route regexes.
-- **Docs:** Excalidraw-style architecture diagram and copy-pasteable agent setup prompts in README.
+- **Security & reliability:** origin-bound atomic CLI credentials (`credentials.json`), HTTPS enforcement outside loopback, screenshot URL redaction & subprocess isolation, ShipStatic process-group timeout escalation & concurrency cap, hiding active public share URLs from non-owners in `/api/artifacts`, failing closed on non-loopback binds with `identity=tailscale`, atomic token file writes, CLI publish timeout, O(n) path-conflict validation, `.env.example` text detection, and precompiled server route regexes.
+- **Docs & screenshots:** tightened README with one-liner agent setup prompt, Excalidraw-style architecture diagram, and regenerated gallery/viewer screenshots.
 
 ## 0.5.1 — 2026-11-14
 - **Fix:** at boot the server could start before `tailscaled` was ready, miss its public address, and answer every request with `421 Misdirected Request` until restarted. It now waits up to 60 s for Tailscale to report the address (`ARTIFACTS_TAILSCALE_WAIT`, in seconds; `0` checks once) and gives up at once if the `tailscale` CLI isn't installed. The example systemd unit also starts after `tailscaled.service`.
